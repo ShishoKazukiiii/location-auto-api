@@ -243,7 +243,7 @@ Au démarrage, Spring voit que `ContractService` a besoin d'un `ContractReposito
 classe qui implémente cette interface, trouve `ContractPersistenceAdapter`, et la passe au
 constructeur. Le domaine reçoit l'adapter **sans jamais avoir connu son nom**.
 
-*Ces classes existent déjà dans le projet, encore vides : le code ci-dessus montre ce qu'elles contiendront. Certains imports sont omis pour la lisibilité.*
+*Le code ci-dessus est simplifié : les vraies classes du projet ont plus de méthodes et de dépendances, mais suivent exactement ce schéma.*
 
 ### 4.5 Ce que ça nous apporte, concrètement
 
@@ -262,7 +262,7 @@ class InMemoryContractRepository implements ContractRepository {
 
     public List<Contract> findByRegistrationNumber(String registrationNumber) {
         return contracts.stream()
-                .filter(c -> c.registrationNumber().equals(registrationNumber))
+                .filter(c -> c.getRegistrationNumber().equals(registrationNumber))
                 .toList();
     }
 
@@ -290,8 +290,9 @@ Il suffit de **lire les imports** :
 - si tu vois `import org.springframework…`, `import jakarta…` ou
   `import org.imt.locationautoapi.adapter…` dans `domain`, la règle est violée.
 
-Pour l'instant, ce contrôle est manuel. Il pourra être automatisé par un test (voir DECISIONS.md,
-ADR-008).
+Ce contrôle est automatisé : `ArchitectureTest` lit les imports et fait échouer `./mvnw test` si la
+règle est violée (voir DECISIONS.md, ADR-008). Pour t'en convaincre, ajoute un import Spring dans une
+classe de `domain` et relance les tests.
 
 ---
 
@@ -312,19 +313,17 @@ attente sont annulés.
 
 ### Les packages et leurs fichiers
 
-Toutes les classes prévues existent déjà sous forme de **fichiers vides** : la structure complète
-est visible, et chaque fichier sera rempli à son étape.
-
 ```
 org.imt.locationautoapi
 ├── LocationAutoApiApplication          ← démarrage Spring Boot
 ├── domain                              ← le cœur — Java pur
 │   ├── model
-│   │   ├── Customer, Vehicle, Contract   (classes)
-│   │   ├── VehicleState, ContractState (enums)
-│   │   └── Period                     (classe)
+│   │   ├── Vehicle, Contract          (classes : leur état change)
+│   │   ├── Customer, Period           (records : ils ne changent pas)
+│   │   └── VehicleState, ContractState (enums)
 │   ├── exception
-│   │   ├── DomainException
+│   │   ├── DomainException, NotFoundException (parents communs)
+│   │   ├── InvalidPeriodException, InvalidStateTransitionException
 │   │   ├── CustomerAlreadyExistsException, DriverLicenseAlreadyUsedException
 │   │   ├── VehicleAlreadyExistsException, VehicleUnavailableException
 │   │   └── CustomerNotFoundException, VehicleNotFoundException, ContractNotFoundException
@@ -342,13 +341,14 @@ org.imt.locationautoapi
 │   ├── in
 │   │   ├── rest
 │   │   │   ├── CustomerController, VehicleController, ContractController
-│   │   │   ├── RestExceptionHandler
+│   │   │   ├── RestExceptionHandler, CorsConfiguration, RequestLoggingFilter
 │   │   │   ├── dto
 │   │   │   │   └── CustomerRequest/Response, VehicleRequest/Response, ContractRequest/Response
 │   │   │   └── mapper
-│   │   │       └── CustomerRestMapper, VehicleRestMapper, ContractRestMapper
+│   │   │       └── CustomerRestMapper, VehicleRestMapper, ContractRestMapper,
+│   │   │           RegistrationNumberFormat
 │   │   └── scheduler
-│   │       └── ContractScheduler
+│   │       └── ContractScheduler, SchedulingConfiguration
 │   └── out
 │       └── persistence
 │           ├── CustomerPersistenceAdapter, VehiclePersistenceAdapter, ContractPersistenceAdapter
@@ -358,8 +358,10 @@ org.imt.locationautoapi
 │           │   └── CustomerJpaRepository, VehicleJpaRepository, ContractJpaRepository
 │           └── mapper
 │               └── CustomerPersistenceMapper, VehiclePersistenceMapper, ContractPersistenceMapper
-└── application
-    └── DomainConfiguration
+├── application
+│   └── DomainConfiguration
+└── demo                                ← outils de soutenance, hors hexagone (ADR-018)
+    └── DemoController, DemoClock, DemoDataLoader
 ```
 
 ### Le rôle de chaque package
@@ -374,12 +376,13 @@ org.imt.locationautoapi
 | `adapter.in.rest` | L'API HTTP/JSON : les contrôleurs (`@RestController`) et `RestExceptionHandler`, qui traduit les exceptions métier en codes HTTP. | `domain.port.in`, `domain.model`, `domain.exception`, Spring Web |
 | `adapter.in.rest.dto` | Les objets JSON échangés avec les clients de l'API : `XxxRequest` (ce qu'on reçoit, validé avec Bean Validation) et `XxxResponse` (ce qu'on renvoie). Ils permettent de faire évoluer l'API sans toucher au domaine, et inversement. | Bean Validation |
 | `adapter.in.rest.mapper` | Les conversions DTO ↔ objets du domaine. | `adapter.in.rest.dto`, `domain.model` |
-| `adapter.in.scheduler` | `ContractScheduler` : des traitements déclenchés automatiquement à intervalle régulier (« le temps qui passe »). Il démarre les contrats dont la date de début est arrivée (`StartDueContractsUseCase`) et détecte les contrats en retard (`CheckLateContractsUseCase`). C'est un deuxième Adapter IN : il appelle des Ports IN, exactement comme un contrôleur. | `domain.port.in`, Spring (planification) |
+| `adapter.in.scheduler` | `ContractScheduler` : des traitements déclenchés automatiquement chaque nuit (« le temps qui passe »). Il détecte les contrats en retard (`CheckLateContractsUseCase`), puis démarre ceux dont la date de début est arrivée (`StartDueContractsUseCase`). C'est un deuxième Adapter IN : il appelle des Ports IN, exactement comme un contrôleur. | `domain.port.in`, `domain.model`, Spring (planification) |
 | `adapter.out.persistence` | Les classes `XxxPersistenceAdapter`, qui **implémentent les Ports OUT**. Changer de base de données ne touche que ce package. | `domain.port.out`, `domain.model`, ses sous-packages |
-| `adapter.out.persistence.entity` | Les entités JPA (`@Entity`) : la forme des données **en base**, distincte des objets du domaine. | JPA (Jakarta Persistence) |
-| `adapter.out.persistence.repository` | Les interfaces Spring Data (`XxxJpaRepository`), dont Spring génère l'implémentation. | `entity`, Spring Data JPA |
+| `adapter.out.persistence.entity` | Les entités JPA (`@Entity`) : la forme des données **en base**, distincte des objets du domaine. | JPA (Jakarta Persistence), les états de `domain.model` |
+| `adapter.out.persistence.repository` | Les interfaces Spring Data (`XxxJpaRepository`), dont Spring génère l'implémentation. | `entity`, les états de `domain.model`, Spring Data JPA |
 | `adapter.out.persistence.mapper` | Les conversions entité JPA ↔ objets du domaine (cours, slide 45). | `entity`, `domain.model` |
 | `application` | La **Composition Root** : `DomainConfiguration` déclare les services du domaine comme beans Spring et leur injecte les Adapters OUT. Aucune logique métier. | Tout |
+| `demo` | Les outils de soutenance : avancer l'horloge, lancer le scheduler, recharger les données. Actif seulement avec le profil `demo`. | `domain.port.in`, `domain.model`, Spring |
 
 Le code ne contient pas de commentaires d'architecture : cette documentation est la référence.
 
@@ -389,7 +392,7 @@ Au démarrage, l'application charge un jeu de données fictif (voir DECISIONS.md
 pour que **chaque état et chaque règle du sujet** soit visible. Les dates sont relatives au jour du
 lancement : **J** = aujourd'hui, **J-3** = il y a 3 jours, **J+5** = dans 5 jours.
 
-*Ce jeu de données sera écrit dans `data.sql` dès que les entités JPA existeront.*
+Il est écrit dans `src/main/resources/data.sql`.
 
 **Clients**
 
@@ -425,7 +428,8 @@ lancement : **J** = aujourd'hui, **J-3** = il y a 3 jours, **J+5** = dans 5 jour
 | K7 | C5 | V4 | J → J+4 | `PENDING` | **Démarrage automatique** : le scheduler le passe `IN_PROGRESS` (ADR-013) |
 
 Quelques essais à faire avec ce jeu de données :
-- réserver V5 sur n'importe quelle période → accepté ;
+- réserver V5 sur n'importe quelle période à venir → accepté ;
+- réserver V5 à partir d'hier → refusé (une location ne commence pas dans le passé) ;
 - réserver V6 → refusé (véhicule en panne) ;
 - réserver V2 de J à J+3 → refusé (chevauche K2) ;
 - créer un client avec le même numéro de permis qu'Alice → refusé.
@@ -434,8 +438,8 @@ Quelques essais à faire avec ce jeu de données :
 
 Pour comprendre le rôle de chaque brique, suivons une vraie demande du début à la fin.
 
-*Les classes citées existent déjà dans le projet, encore vides. Les noms de méthodes sont
-indicatifs : ils seront fixés en écrivant le code.*
+*Les extraits sont simplifiés : les valeurs sont écrites en dur pour suivre l'exemple. Ouvre les vraies
+classes à côté pour comparer.*
 
 **Le scénario.** Sur le front, le client n°42 choisit la Clio `AB-123-CD` du 20 au 27 décembre et
 clique sur « Réserver ».
@@ -462,7 +466,7 @@ Notre contrôleur n'est **pas** le premier à voir la requête. Spring Boot four
 avant lui :
 
 ```
-Tomcat (serveur embarqué)        écoute le port 8080, transforme le texte HTTP en objet Java
+Tomcat (serveur embarqué)        écoute le port 8081, transforme le texte HTTP en objet Java
       │
       ▼
 Filtres                          traitements communs : encodage, CORS, sécurité…
@@ -513,11 +517,13 @@ que l'application sait faire.
 À partir d'ici, plus de HTTP, de JSON ni de Spring : uniquement du Java et des règles métier. Le
 service déroule le scénario.
 
-**4a. Le client existe-t-il ?**
+**4a. La période est-elle à venir, et le client existe-t-il ?** Le service refuse d'abord une location
+qui commencerait dans le passé, puis cherche le client :
 
 ```java
-Customer customer = customerRepository.findById(42L)
-        .orElseThrow(() -> new CustomerNotFoundException(42L));
+if (customerRepository.findById(42L).isEmpty()) {
+    throw new CustomerNotFoundException(42L);
+}
 ```
 
 📦 **`CustomerRepository`** (`domain.port.out`) — un **Port OUT**. Le service exprime un besoin
@@ -535,7 +541,7 @@ Vehicle vehicle = vehicleRepository.findByRegistrationNumber("AB-123-CD")
 
 ```java
 if (vehicle.isBrokenDown()) {
-    throw new VehicleUnavailableException("AB-123-CD");
+    throw VehicleUnavailableException.brokenDown("AB-123-CD");
 }
 ```
 
@@ -546,23 +552,26 @@ C'est le **modèle** 📦 `Vehicle` (`domain.model`) qui sait s'il est en panne,
 
 ```java
 boolean alreadyRented = contractRepository.findByRegistrationNumber("AB-123-CD").stream()
-        .anyMatch(existing -> existing.isActive() && existing.getPeriod().overlaps(period));
+        .anyMatch(existing -> existing.occupiesVehicleDuring(period, today));
 if (alreadyRented) {
-    throw new VehicleUnavailableException("AB-123-CD");
+    throw VehicleUnavailableException.alreadyRented("AB-123-CD");
 }
 ```
 
 C'est tout l'intérêt de l'objet-valeur 📦 `Period` : **il sait lui-même** dire s'il chevauche une
-autre période. La règle est écrite une seule fois, au bon endroit, et se teste en une ligne.
+autre période. `Contract` ajoute ce que lui seul sait : un contrat annulé ou terminé n'occupe plus le
+véhicule, et un contrat en retard l'occupe encore. La règle est écrite une seule fois, au bon endroit,
+et se teste en une ligne.
 
 **4e. Tout est bon : on crée le contrat.**
 
 ```java
-Contract contract = new Contract(customer, vehicle, period);
+Contract contract = new Contract(42L, "AB-123-CD", period);
 ```
 
-Le constructeur de `Contract` garantit qu'il est valide (la date de fin est après la date de début,
-par exemple) et lui donne son état initial : `ContractState.PENDING` (« en attente »).
+Le constructeur de `Contract` lui donne son état initial : `ContractState.PENDING` (« en attente »).
+Les dates sont déjà sûres : une `Period` dont la fin précède le début ne peut pas exister, son
+constructeur la refuse.
 
 **4f. On le sauvegarde.**
 
@@ -586,7 +595,7 @@ Spring a branché `ContractPersistenceAdapter`, qui :
 
 1. convertit le `Contract` du domaine en `ContractEntity` avec le mapper ;
 2. appelle `contractJpaRepository.save(entity)` ;
-3. Hibernate génère le SQL (`INSERT INTO contract …`) et la base H2 l'exécute ;
+3. Hibernate génère le SQL (`INSERT INTO contracts …`) et la base H2 l'exécute ;
 4. reconvertit l'entité enregistrée en `Contract` du domaine et la renvoie au service.
 
 Les lectures des étapes 4a, 4b et 4d ont suivi le même chemin dans l'autre sens : port → adapter →
@@ -622,7 +631,7 @@ ContractController ne l'attrape pas
 RestExceptionHandler (@RestControllerAdvice)           ← l'adapter décide comment l'annoncer
       │
       ▼
-HTTP 409 Conflict  { "message": "Le véhicule AB-123-CD n'est pas disponible" }
+HTTP 409 Conflict  { "detail": "Le véhicule AB-123-CD est en panne : il ne peut pas être loué." }
 ```
 
 Le domaine ne connaît pas les codes HTTP. Si la même erreur survenait dans le scheduler, elle serait
@@ -662,6 +671,88 @@ traitée autrement (un message dans les logs, par exemple), **sans rien changer 
 | `RestExceptionHandler` | Comment annoncer une erreur métier en HTTP ? |
 
 À aucun moment le domaine n'a su qu'il y avait du HTTP ou du JPA autour de lui.
+
+### Et le front, où est-il dans l'hexagone ?
+
+**Nulle part : il est dehors.** Le front d'administration (`location-auto-front/`, à côté de l'API)
+est un **client** de l'API, au même titre que Postman ou une autre application. Il envoie du JSON en
+HTTP et lit le JSON qu'on lui renvoie. C'est tout.
+
+```
+  [ front admin ]  ──HTTP/JSON──▶  ContractController ─▶ Port IN ─▶ domaine ─▶ …
+   hors hexagone                    Adapter IN
+```
+
+Au restaurant, le front est **le client attablé** : il lit le menu et passe commande au serveur
+(le contrôleur). Il ne va jamais en cuisine.
+
+Deux conséquences :
+- **aucune règle métier dans le front.** Il ne vérifie pas qu'un véhicule est en panne : il envoie
+  la demande et affiche le refus de l'API (409). Sinon, la règle existerait deux fois, et un client
+  qui passe par Postman la contournerait ;
+- **changer de front ne touche pas l'API**, et inversement, tant que les URL et le JSON restent les
+  mêmes. Ce « contrat » est décrit dans DECISIONS.md, ADR-016.
+
+Le front est pensé pour la **soutenance** (ADR-017 et ADR-021). Il a trois espaces pour le jury :
+1. **Nos choix** : la présentation, en quatre parties de cinq minutes (flèches gauche et droite du clavier
+   pour avancer). Les boutons « Lancer en direct » démontrent ce qu'on vient d'affirmer. Qui dit quoi :
+   voir `SOUTENANCE.md`.
+2. **Démo guidée** : les scénarios préparés. Chaque lancement repart des données de départ.
+3. **Manipulation libre** : on crée, on annule, on avance le temps soi-même. Idéal pour répondre à une
+   question du jury (« et si je loue une voiture en panne ? »).
+
+Et un espace **Pour le groupe**, qui n'est pas pour le jury : l'hexagone cliquable et ses explications,
+pour comprendre avant de présenter.
+
+Dans la démo et la manipulation, on retrouve :
+- **Le voyage dans l'hexagone** (en manipulation libre, il est masqué : cliquer sur « Voir la dernière
+  requête ») : à chaque action, le panneau de droite anime le parcours de la
+  requête à travers nos classes, et montre où elle s'arrête. Un format invalide (`400`) s'arrête dans
+  l'Adapter IN ; une règle métier (`409`, `404`) refuse dans le domaine ; une requête valide traverse
+  tout. Cas particulier : une période impossible donne un `400`, mais c'est bien le domaine qui la refuse. C'est exactement l'exemple « réserver un véhicule » ci-dessus, en direct.
+- **Le journal HTTP** : chaque échange, avec son JSON, rejouable sur le schéma.
+- **Les scénarios** : une carte par règle du sujet. « Lancer les 10 scénarios dans l'ordre » les enchaîne toutes.
+- **Le temps** : « Avancer d'un jour » puis « Lancer le scheduler » montre les règles liées au temps
+  sans attendre (ADR-018). C'est possible parce que le domaine reçoit son horloge au lieu de lire la
+  date système : **le temps est une dépendance extérieure**, comme la base.
+
+Le front appelle toujours **la vraie API**. Si elle n'est pas démarrée, il l'affiche clairement :
+bandeau rouge, tableaux vides, scénarios « Non vérifié ». **Un scénario « Conforme » prouve que l'API
+Java a bien appliqué la règle**, et rien d'autre.
+
+### Lancer le projet et le vérifier
+
+1. Lancer `LocationAutoApiApplication` dans IntelliJ, ou `./mvnw spring-boot:run` (Java 21). L'API
+   répond sur `http://localhost:8081/api/v1`.
+2. Dans `location-auto-front`, lancer `python -m http.server 5500`, puis ouvrir `http://localhost:5500`.
+3. Espace « Démo guidée », bouton « Lancer les 10 scénarios dans l'ordre ».
+
+Les tests (`./mvnw test`) sont organisés comme l'hexagone :
+
+| Tests | Ce qu'ils prouvent | Spring démarré ? |
+|---|---|---|
+| `PeriodTest`, `CustomerServiceTest`, `VehicleServiceTest`, `ContractServiceTest` | Les règles métier, avec de fausses implémentations des Ports OUT en mémoire (section 4.5) | Non |
+| `ArchitectureTest` | Le sens des dépendances | Non |
+| `ApiIntegrationTest` | Le trajet complet : HTTP → domaine → H2, et les codes de réponse | Oui |
+| `LocationAutoApiApplicationTests` | L'application démarre sans le profil `demo`, et les outils de démonstration n'y sont pas | Oui |
+
+Les règles de temps se testent sans attendre : le test donne au service une horloge arrêtée à la date
+qu'il veut (`Clock.fixed`), puis une autre arrêtée au lendemain.
+
+### Lire les logs
+
+La console d'IntelliJ montre où une demande s'arrête. Pour un véhicule en panne :
+
+```
+Requête reçue : POST /api/v1/contracts
+Refus du domaine : VehicleUnavailableException traduite en 409
+Réponse envoyée : 409 (31 ms)
+```
+
+Il n'y a pas de ligne « Enregistrement en base » : l'Adapter OUT n'a rien enregistré. Pour une date
+illisible, on lit « Refus avant le domaine ». Les logs sont dans les adapters, jamais dans le domaine
+(ADR-022). Pour voir aussi les lectures, ajouter dans `application.properties` :
+`logging.level.org.imt.locationautoapi=DEBUG`.
 
 ### Où mettre quoi ? (aide-mémoire)
 
@@ -738,8 +829,8 @@ Et même pour une simple lecture, le cas d'utilisation fait plus qu'un `findById
   au contrôleur**.
 
 Pour les actions, la différence est encore plus nette. `ReturnVehicleUseCase` (le client rend le
-véhicule) doit terminer le contrat **et** remettre le véhicule disponible, ou passer le contrat
-« en retard » selon la date. C'est une règle métier qui touche plusieurs objets : aucune méthode de
+véhicule) doit terminer le contrat **et** remettre le véhicule disponible, sauf s'il est tombé en
+panne entre-temps. C'est une règle métier qui touche plusieurs objets : aucune méthode de
 repository ne fait ça.
 
 Le revers : pour les lectures très simples, le service ne fait presque que transmettre l'appel. C'est
@@ -749,8 +840,8 @@ domaine → Port OUT → Adapter OUT.
 ### « Pourquoi une interface par cas d'utilisation, et pas une seule `CustomerUseCase` ? »
 
 C'est le **principe de ségrégation des interfaces** (le « I » de SOLID) : chaque appelant ne dépend
-que de ce qu'il utilise. `ContractScheduler` ne connaît que `StartDueContractsUseCase` et `CheckLateContractsUseCase` ; il
-ne peut pas, même par erreur, créer ou annuler un contrat. Le nom de l'interface dit aussi
+que de ce qu'il utilise. `ContractScheduler` ne connaît que `StartDueContractsUseCase` et
+`CheckLateContractsUseCase` ; il ne peut pas, même par erreur, créer une réservation. Le nom de l'interface dit aussi
 exactement ce que l'application sait faire. Les implémentations, elles, restent regroupées par
 notion (`ContractService` implémente tous les cas d'utilisation des contrats). Voir DECISIONS.md,
 ADR-012.

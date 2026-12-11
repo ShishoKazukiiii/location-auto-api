@@ -23,13 +23,21 @@ Références utilisées :
 | [ADR-005](#adr-005--validation-sur-deux-niveaux) | Validation sur deux niveaux | Acceptée |
 | [ADR-006](#adr-006--pas-de-lombok-pour-linstant) | Pas de Lombok pour l'instant | Acceptée |
 | [ADR-007](#adr-007--maven-wrapper-fixé-en-3915) | Maven Wrapper fixé en 3.9.15 | Acceptée |
-| [ADR-008](#adr-008--garantir-lisolation-du-domaine) | Garantir l'isolation du domaine | **À décider** |
+| [ADR-008](#adr-008--garantir-lisolation-du-domaine) | Isolation du domaine vérifiée par un test | Acceptée |
 | [ADR-009](#adr-009--structure-des-packages) | Structure des packages | Acceptée |
 | [ADR-010](#adr-010--construire-de-lintérieur-vers-lextérieur) | Construire de l'intérieur vers l'extérieur | Acceptée |
 | [ADR-011](#adr-011--pas-de-commentaires-dans-le-code-documentation-dans-explicationmd) | Pas de commentaires dans le code, documentation dans EXPLICATION.md | Acceptée |
 | [ADR-012](#adr-012--un-port-in-par-cas-dutilisation) | Un Port IN par cas d'utilisation | Acceptée |
 | [ADR-013](#adr-013--démarrage-automatique-des-contrats-par-planification) | Démarrage automatique des contrats par planification | Acceptée |
 | [ADR-014](#adr-014--jeu-de-données-de-démonstration-chargé-par-datasql) | Jeu de données de démonstration chargé par `data.sql` | Acceptée |
+| [ADR-015](#adr-015--front-dadministration-séparé-sans-framework) | Front d'administration séparé, sans framework | Acceptée |
+| [ADR-016](#adr-016--forme-des-endpoints-rest) | Forme des endpoints REST | Acceptée |
+| [ADR-017](#adr-017--un-front-pensé-pour-la-soutenance) | Un front pensé pour la soutenance | Acceptée, organisation modifiée par ADR-021 |
+| [ADR-018](#adr-018--endpoints-de-démonstration-et-horloge-injectée) | Endpoints de démonstration et horloge injectée | Acceptée |
+| [ADR-019](#adr-019--la-transaction-est-ouverte-par-les-adapters-in) | La transaction est ouverte par les Adapters IN | Acceptée |
+| [ADR-020](#adr-020--précisions-apportées-aux-règles-du-sujet) | Précisions apportées aux règles du sujet | Acceptée |
+| [ADR-021](#adr-021--le-front-en-trois-espaces--nos-choix-démo-guidée-manipulation-libre) | Le front en trois espaces : nos choix, démo guidée, manipulation libre | Acceptée |
+| [ADR-022](#adr-022--les-logs-sont-dans-les-adapters) | Les logs sont dans les adapters | Acceptée |
 
 ---
 
@@ -140,16 +148,15 @@ Il configure aussi Maven (encodage, version Java, plugins).
 **Les starters.** Un starter regroupe des bibliothèques **et** leur auto-configuration : Spring
 détecte ce qui est présent et configure les composants correspondants. Spring Boot 4 a découpé
 ses starters en modules plus fins (`starter-webmvc` remplace `starter-web`, un starter de test par
-fonctionnalité, un module `h2console` séparé).
+fonctionnalité).
 
 | Dépendance | Scope | Rôle | Place dans l'hexagone |
 |---|---|---|---|
 | `spring-boot-starter-webmvc` | compile | Spring MVC, Tomcat intégré, Jackson (JSON) | **Adapter IN** — API REST (slide 43) |
 | `spring-boot-starter-data-jpa` | compile | Hibernate (ORM), Spring Data JPA, pool HikariCP | **Adapter OUT** — persistance (slide 44) |
 | `h2` | **runtime** | Base SQL en mémoire | **Adapter OUT** — le « producteur » base de données |
-| `spring-boot-h2console` | compile | Console web pour inspecter la base H2 | Outil de développement |
 | `spring-boot-starter-validation` | compile | Hibernate Validator (`@NotBlank`, `@Past`, `@Valid`) | **Adapter IN** — validation des DTO (voir ADR-005) |
-| `*-test` (webmvc, data-jpa, validation) | **test** | JUnit 5, AssertJ, Mockito, MockMvc, `@DataJpaTest` | Tests unitaires et d'intégration (slides 70 à 73) |
+| `spring-boot-starter-webmvc-test` | **test** | JUnit 5, AssertJ, Mockito, MockMvc | Tests unitaires et d'intégration (slides 70 à 73) |
 
 **Pourquoi ces scopes.**
 - `runtime` pour H2 : le code ne peut pas importer de classe H2, il passe par JPA/JDBC.
@@ -160,6 +167,9 @@ fonctionnalité, un module `h2console` séparé).
 
 **Pourquoi H2 pour commencer.** Zéro installation, base recréée à chaque démarrage : idéal pour
 développer et tester. Le passage à une vraie base (PostgreSQL) sera une décision séparée.
+
+**Révision (2026-12-11).** La console H2 et les starters de test JPA et validation, ajoutés au départ,
+n'étaient pas utilisés : ils ont été retirés.
 
 **Le plugin `spring-boot-maven-plugin`.** Construit un jar exécutable (« fat jar » : code +
 bibliothèques + Tomcat), lancé avec `java -jar` ou `./mvnw spring-boot:run`.
@@ -234,18 +244,28 @@ aurait réglé l'IDE, mais avec une version différente de celle de la ligne de 
 ---
 
 ## ADR-008 — Garantir l'isolation du domaine
-*Statut : à décider*
+*Date : 2026-12-11*
 
 **Problème.** Le projet est un seul module Maven : toutes les dépendances sont visibles par
 toutes les classes. Rien n'empêche *techniquement* d'écrire `import org.springframework…`
-dans le package `domain`. La règle de l'ADR-002 ne repose pour l'instant que sur la discipline.
+dans le package `domain`. La règle de l'ADR-002 ne reposait que sur la discipline.
 
-**Options envisagées.**
-- **Tests d'architecture avec ArchUnit** : un test unitaire échoue si une classe du domaine
-  importe un package interdit. Simple, et reste un seul module.
-- **Plusieurs modules Maven** (`domain`, `application`, `infrastructure`…) : le module
-  `domain` n'a tout simplement aucune dépendance Spring dans son pom. Le compilateur garantit
-  la règle, mais la structure du build est plus lourde.
+**Décision.** Un test JUnit, `ArchitectureTest`, lit les fichiers source et échoue si :
+- une classe de `domain` importe autre chose que `domain` ou `java.*` ;
+- un Adapter IN référence un Adapter OUT, un Port OUT ou un service du domaine ;
+- un Adapter OUT référence un Adapter IN, un Port IN ou un service du domaine.
+
+**Justification.** La règle la plus importante du projet est vérifiée à chaque `./mvnw test`, sans
+dépendance supplémentaire, et le test se lit en une minute.
+
+**Alternatives écartées.**
+- *ArchUnit* : bibliothèque spécialisée, qui analyse le code compilé et permet des règles plus fines.
+  C'est l'étape suivante si nos règles se compliquent ; trois règles simples n'en ont pas besoin.
+- *Plusieurs modules Maven* : le module `domain` n'aurait aucune dépendance Spring et le compilateur
+  garantirait la règle. C'est la garantie la plus forte, mais le build est plus lourd.
+
+**Conséquences.** Le contrôle porte sur le texte des fichiers : il est plus simple, et moins complet,
+qu'une analyse du code compilé.
 
 ---
 
@@ -279,6 +299,8 @@ org.imt.locationautoapi
 │           └── mapper          ← conversions entité ↔ domaine (slide 45)
 └── application                 ← Composition Root : assemblage Spring (slide 46)
 ```
+
+Un package `demo`, hors de l'hexagone, s'est ajouté ensuite pour les outils de soutenance (ADR-018).
 
 Le rôle de chaque package et ce qu'il a le droit d'importer sont décrits dans `EXPLICATION.md`
 (voir ADR-011).
@@ -317,8 +339,7 @@ Le rôle de chaque package et ce qu'il a le droit d'importer sont décrits dans 
   domaine.
 
 **Conséquences.** La règle de dépendance se lit dans les noms de packages :
-`adapter` → `domain` ← `application` ; `domain` ne dépend de rien. Elle ne repose pour l'instant que
-sur la discipline (voir ADR-008, toujours à décider).
+`adapter` → `domain` ← `application` ; `domain` ne dépend de rien. Un test la vérifie (ADR-008).
 
 ---
 
@@ -442,7 +463,9 @@ manquante, que le sujet nous invite à proposer.
 mais hors du périmètre de la démonstration.
 
 **Conséquences.** Le véhicule ne passe « en location » qu'au passage du scheduler : entre la date de
-début et ce passage, il apparaît encore « disponible ». La fréquence du scheduler fixe ce délai.
+début et ce passage, il apparaît encore « disponible ». La fréquence du scheduler fixe ce délai. En
+particulier, un contrat créé pour le jour même après le passage de la nuit ne démarre qu'au passage
+suivant : limite connue, que lèverait un démarrage par le vendeur.
 
 ---
 
@@ -457,7 +480,7 @@ début et ce passage, il apparaît encore « disponible ». La fréquence du sch
   données décrit dans `EXPLICATION.md`.
 - Les dates sont **relatives au jour du lancement** (« il y a 3 jours », « dans 5 jours ») : le jeu de
   données reste cohérent quel que soit le jour où l'on lance l'application.
-- Il sera écrit quand les entités JPA existeront, puisqu'il dépend des tables.
+- Il dépend des tables, donc des entités JPA : les deux évoluent ensemble.
 
 **Justification.**
 - Le jeu de données est une affaire de **persistance** : il remplit des tables, il relève donc de
@@ -477,5 +500,335 @@ vaut pas la complexité pour des données de démonstration.
 - Ces données **contournent les règles métier** : elles doivent être écrites à la main de façon
   cohérente (pas deux contrats actifs qui se chevauchent sur un même véhicule, un véhicule en
   location a bien un contrat en cours…).
-- Hibernate crée les tables au démarrage ; il faudra indiquer à Spring d'exécuter `data.sql`
+- Hibernate crée les tables au démarrage ; on indique donc à Spring d'exécuter `data.sql`
   **après** cette création (`spring.jpa.defer-datasource-initialization=true`).
+
+---
+
+## ADR-015 — Front d'administration séparé, sans framework
+*Date : 2026-12-10*
+
+**Contexte.** On veut un écran pour manipuler l'API pendant le développement et la soutenance : voir
+les clients, les véhicules et les contrats, en créer, annuler un contrat, déclarer une panne. Il
+s'adresse à un administrateur de l'agence, pas aux clients.
+
+**Décision.**
+- Le front est un projet à part, `location-auto-front/`, à côté de `location-auto-api/` (dans le
+  dossier parent `projet_architecture/`).
+- Il est écrit en **HTML, CSS et JavaScript sans framework ni outil de build** : une page, un fichier
+  de configuration, un fichier d'appels à l'API, un fichier d'écran.
+- Il ne parle à l'API qu'en **HTTP/JSON**. Il ne contient **aucune règle métier** : il affiche les
+  refus de l'API (409, 404…) tels quels.
+
+**Justification.**
+- **Le front est hors de l'hexagone.** Pour l'API, c'est un client HTTP comme un autre (Postman, une
+  autre application). C'est le contrôleur REST qui est l'Adapter IN, pas le front. Le séparer
+  physiquement rend cette frontière visible : rien dans le front ne peut importer une classe Java.
+- **Aucune règle dans le front** : si le front vérifiait lui-même « véhicule en panne », la règle
+  existerait en deux endroits, et un autre client (Postman) la contournerait. Le domaine reste la
+  seule source de vérité.
+- **Sans framework** : le sujet porte sur l'architecture de l'API. Un framework (Angular, React)
+  ajouterait Node, un build et beaucoup de concepts sans rien apporter à la démonstration. On peut
+  migrer plus tard sans toucher à l'API, puisque le contrat HTTP ne change pas.
+
+**Alternatives écartées.**
+- Servir les pages depuis l'API (`src/main/resources/static`) : plus simple à lancer (pas de CORS),
+  mais mélange le client et le serveur dans le même projet et brouille la frontière de l'hexagone.
+- Un framework front (Angular, React, Vue) : surdimensionné pour un écran d'administration.
+
+**Conséquences.**
+- Le front et l'API tournent sur deux origines différentes (`localhost:5500` et `localhost:8081`).
+  Le navigateur bloque ces appels par défaut : l'API **autorise l'origine du front (CORS)**, dans
+  `CorsConfiguration` (Adapter IN REST). Tous les ports de `localhost` sont acceptés, car le front peut
+  être servi par Python (5500) ou par IntelliJ (63342). Les autres origines sont refusées.
+- Le front suppose une forme d'API (URL, noms des champs JSON) : voir ADR-016. Les deux doivent
+  rester alignés.
+- Le front n'est pas dans le dépôt Git de l'API : il lui faudra son propre dépôt, ou un dépôt commun.
+
+---
+
+## ADR-016 — Forme des endpoints REST
+*Date : 2026-12-10*
+
+**Contexte.** Le front (ADR-015) a besoin de connaître les URL et le JSON de l'API avant que les
+contrôleurs soient codés. Le cours fixe les conventions REST : l'URI identifie une ressource, le
+verbe HTTP identifie l'opération ([Cours] slides 11 à 13).
+
+**Décision.**
+
+| Verbe et URL | Port IN appelé |
+|---|---|
+| `GET /api/v1/customers` | `FindCustomerUseCase` |
+| `POST /api/v1/customers` | `CreateCustomerUseCase` |
+| `GET /api/v1/vehicles` | `FindVehicleUseCase` |
+| `POST /api/v1/vehicles` | `CreateVehicleUseCase` |
+| `POST /api/v1/vehicles/{registrationNumber}/breakdown` | `DeclareVehicleBrokenDownUseCase` |
+| `GET /api/v1/contracts` | `FindContractUseCase` |
+| `POST /api/v1/contracts` | `CreateContractUseCase` |
+| `POST /api/v1/contracts/{id}/cancel` | `CancelContractUseCase` |
+| `POST /api/v1/contracts/{id}/return` | `ReturnVehicleUseCase` |
+
+- Un véhicule est identifié par son **immatriculation** (unique selon le sujet) ; un client et un
+  contrat par un **identifiant numérique** généré.
+- Champs JSON : `lastName`, `firstName`, `birthDate`, `driverLicenseNumber`, `address` (client) ;
+  `registrationNumber`, `brand`, `model`, `engine`, `color`, `acquisitionDate`, `state` (véhicule) ;
+  `id`, `customerId`, `registrationNumber`, `startDate`, `endDate`, `state` (contrat). Dates au
+  format ISO `AAAA-MM-JJ`.
+- Les erreurs sont renvoyées au format standard *Problem Details* (RFC 9457 : `title`, `status`,
+  `detail`), que Spring sait produire.
+
+**Justification.**
+- Les créations et lectures suivent directement le cours : `POST` pour créer, `GET` pour lire, une
+  ressource au pluriel par notion ([Cours] slides 12 et 13).
+- **Les changements d'état sont des actions métier, pas des modifications de champ.** On aurait pu
+  écrire `PATCH /contracts/{id}` avec `{"state": "CANCELLED"}`. Mais le client pourrait alors demander
+  n'importe quelle transition (`COMPLETED` → `PENDING`), et déclarer une panne a des effets en cascade
+  (annulation des contrats en attente). Chaque action correspond donc à **un Port IN**, avec une URL
+  qui la nomme. C'est un écart assumé au « tout par les verbes HTTP » : la règle 2 du cours reste
+  respectée pour les créations et lectures.
+- Une URL par Port IN garde le contrôleur fin : il traduit, il ne décide pas (ADR-012).
+
+**Alternatives écartées.**
+- `PATCH` sur le champ `state` : plus « pur » en REST, mais il déporte vers le client la connaissance
+  des transitions autorisées.
+- `PUT` avec le contrat complet : même problème, et oblige à renvoyer tous les champs.
+
+**Conséquences.**
+- **Confirmé le 2026-12-11** : les contrôleurs respectent ce contrat. Chaque ressource se lit aussi
+  seule (`GET /customers/{id}`, `/vehicles/{registrationNumber}`, `/contracts/{id}`).
+- Une fin avant le début, ou un début dans le passé, renvoie **400** : la règle est dans le domaine,
+  mais la demande est incorrecte en elle-même, quel que soit l'état des données. **409** est réservé aux refus
+  qui dépendent de l'existant (véhicule en panne, déjà loué, doublon).
+- Un refus du domaine porte un champ `code`, avec le nom de l'exception (`VehicleUnavailableException`,
+  `InvalidPeriodException`…). Un refus de format n'en a pas : l'appelant sait donc qui a refusé.
+- Une immatriculation est acceptée en minuscules ou en majuscules : l'Adapter IN la normalise partout de
+  la même façon (`RegistrationNumberFormat`).
+- Les textes sont limités à 255 caractères, la taille des colonnes : au-delà, l'API répond 400.
+- L'API écoute sur le port **8081** : 8080 est souvent déjà pris par d'autres logiciels.
+
+---
+
+## ADR-017 — Un front pensé pour la soutenance
+*Date : 2026-12-10*
+
+**Contexte.** Le front servira surtout à la **soutenance** : il doit montrer, devant un jury, que les
+règles du sujet sont appliquées et **où** elles le sont dans l'architecture. Un simple écran CRUD
+montre des données, pas l'architecture.
+
+**Décision.** Le front d'ADR-015 devient un outil de démonstration :
+- **Voyage dans l'hexagone** : pour chaque action, un schéma anime le parcours de la requête
+  (Extérieur → Adapter IN → Port IN → Domaine → Port OUT → Adapter OUT → Base), avec le nom de nos
+  classes. L'arrêt est déduit du code HTTP, selon la validation à deux niveaux (ADR-005) :
+  - `400` s'arrête dans l'Adapter IN, sauf s'il vient d'une règle de `Period` (ADR-016) ;
+  - `404` et `409` s'arrêtent dans le domaine ;
+  - `2xx` traverse tout l'hexagone.
+- **Journal HTTP** : chaque échange (verbe, URL, code, durée, corps de requête et de réponse) est
+  listé et peut être rejoué sur le schéma.
+- **Scénarios** : une carte par règle du sujet (et par règle proposée), qui envoie les vraies requêtes
+  et vérifie la réponse attendue. Un bouton « Démo complète » les enchaîne.
+- **Tableau de bord** : indicateurs, planning des locations par véhicule, liste « À surveiller ».
+- **Mode projecteur** : agrandit les textes pour le vidéoprojecteur.
+- **Tout passe par la vraie API.** Si elle ne répond pas, une bannière rouge l'indique, rien n'est
+  affiché, et chaque scénario est marqué « Non vérifié ».
+
+**Justification.**
+- Le schéma animé **rend visible** ce qu'on doit justifier à l'oral : où vit chaque règle, et
+  pourquoi un format invalide ne dérange jamais le domaine.
+- Les scénarios transforment les règles du sujet en **démonstrations reproductibles**, sans saisie à la
+  main devant le jury.
+- Un scénario « Conforme » veut donc toujours dire que l'API Java a appliqué la règle.
+
+**Alternatives écartées.**
+- Une API simulée dans le front, pour répéter sans démarrer l'API. Elle a existé au début du projet, puis
+  a été supprimée le 2026-12-11 : elle recopiait les règles de location en JavaScript, et un scénario
+  simulé pouvait passer pour une preuve.
+- Afficher les vrais logs du serveur : il faudrait un canal serveur → navigateur (événements,
+  WebSocket). C'est plus fidèle, mais à envisager seulement quand l'API existera.
+
+**Conséquences.**
+- Le front ne sert à rien sans l'API : il faut la démarrer avant de répéter. Seuls « Nos choix » et « Pour
+  le groupe » restent lisibles sans elle.
+- Le parcours affiché est **déduit** de la réponse (code HTTP et champ `code`, voir ADR-016) et de la
+  table URL → Port IN, pas observé dans le serveur. Il faut le présenter comme tel.
+- Les scénarios cherchent leurs données par contenu (un véhicule en panne, un contrat en cours…) et
+  non par identifiant : ils fonctionnent avec le jeu de données d'ADR-014 tant qu'il garde ces cas.
+
+- **Identité visuelle (2026-12-10)** : le vocabulaire visuel de la route. Les immatriculations
+  s'affichent comme des plaques, et la typographie Barlow est dessinée d'après la signalisation
+  routière. L'hexagone animé reste le seul élément fort. Les polices viennent de Google Fonts : sans
+  réseau le jour de la soutenance, le navigateur prend une police système et l'écran reste
+  utilisable. Pour être sûr de l'avoir, il faudra copier les polices dans le projet.
+
+---
+
+## ADR-018 — Endpoints de démonstration et horloge injectée
+*Date : 2026-12-10*
+
+**Contexte.** Deux règles dépendent du **temps qui passe** : le démarrage automatique (ADR-013) et le
+retard qui annule le contrat suivant. Devant un jury, on ne peut pas attendre un jour, ni attendre le
+passage du scheduler.
+
+**Décision.**
+- Le domaine ne lit jamais la date système directement (`LocalDate.now()`). Il reçoit une
+  **horloge** (`java.time.Clock`, classe du JDK) par son constructeur, comme il reçoit ses Ports OUT.
+- Des endpoints **réservés à la démonstration**, dans un `DemoController` actif seulement avec un
+  profil Spring `demo` :
+
+| Verbe et URL | Effet |
+|---|---|
+| `POST /api/v1/demo/scheduler/run` | Appelle tout de suite `CheckLateContractsUseCase` puis `StartDueContractsUseCase`, comme `ContractScheduler` |
+| `GET /api/v1/demo/clock` | Renvoie la date courante de l'application |
+| `POST /api/v1/demo/clock/advance` | Avance l'horloge de `days` jours |
+| `POST /api/v1/demo/reset` | Recharge le jeu de données de démonstration |
+
+**Justification.**
+- **Le temps est une dépendance extérieure**, comme la base de données. Un domaine qui appelle
+  `LocalDate.now()` est impossible à tester sur « demain ». Avec une horloge injectée, un test unitaire
+  fixe la date qu'il veut, et la démonstration aussi.
+- `java.time.Clock` est dans le JDK : le domaine reste en Java pur (ADR-002).
+- `scheduler/run` illustre l'intérêt des Ports IN : **deux Adapters IN** (le scheduler et un endpoint)
+  appellent **le même cas d'utilisation**, sans dupliquer la règle (ADR-013).
+- Le profil `demo` garantit que ces endpoints n'existent pas en dehors de la démonstration.
+
+**Alternatives écartées.**
+- Modifier les dates en base pour simuler le temps : on toucherait aux données au lieu de l'horloge,
+  et les tests resteraient dépendants du jour réel.
+- Un Port OUT `ClockPort` maison : plus « pur », mais `java.time.Clock` joue déjà ce rôle d'abstraction
+  sans dépendre d'aucun framework.
+
+**Conséquences.**
+- `clock/advance` et `reset` agissent **sans passer par le domaine** : ce sont des outils techniques de
+  démonstration, pas des cas d'utilisation. Le front l'affiche ainsi (étapes grisées).
+- L'horloge de démonstration doit être partagée par le domaine et le scheduler, pour qu'ils voient la
+  même date.
+
+**Confirmé en codant (2026-12-11).**
+- Ces classes sont dans un package `demo` à part, hors de `adapter` : on voit d'un coup d'œil ce qui
+  n'appartient pas à l'application.
+- `DomainConfiguration` fournit l'horloge du système, sauf avec le profil `demo`, où `DemoClock` la
+  remplace. Le domaine ne voit aucune différence : il reçoit un `Clock`.
+- Le profil `demo` est actif **par défaut** (`spring.profiles.default=demo`), pour démarrer sans
+  réglage. Un déploiement réel devrait choisir un autre profil.
+
+---
+
+## ADR-019 — La transaction est ouverte par les Adapters IN
+*Date : 2026-12-11*
+
+**Contexte.** Déclarer une panne modifie un véhicule **et** annule plusieurs contrats. Si une écriture
+échoue au milieu, tout doit être annulé. Spring le fait avec `@Transactional`, mais cette annotation
+est interdite dans le domaine (ADR-002).
+
+**Décision.** `@Transactional` est posée sur les contrôleurs, sur `ContractScheduler` et sur la méthode
+du `DemoController` qui lance le scheduler.
+
+**Justification.**
+- Un appel d'Adapter IN correspond à un cas d'utilisation : c'est la bonne taille pour « tout ou rien ».
+- Le domaine reste en Java pur.
+- Une exception métier est une `RuntimeException` : Spring annule alors la transaction tout seul.
+
+**Alternatives écartées.**
+- *Sur les Adapters OUT* : chaque `save` aurait sa propre transaction. Une panne pourrait être
+  enregistrée sans que ses contrats soient annulés.
+- *Sur les services du domaine* : le plus courant dans un projet Spring en couches, mais le domaine
+  dépendrait de Spring.
+- *Un décorateur transactionnel autour de chaque Port IN, dans `application`* : plus pur, mais une
+  classe de plus par port.
+
+**Conséquences.**
+- Un nouvel Adapter IN doit penser à ouvrir sa transaction.
+- Deux réservations envoyées **exactement en même temps** pourraient encore passer toutes les deux la
+  vérification de chevauchement. Il faudrait un verrou sur le véhicule : non traité ici.
+
+---
+
+## ADR-020 — Précisions apportées aux règles du sujet
+*Date : 2026-12-11*
+
+**Contexte.** Le sujet laisse des cas ouverts. Il a fallu trancher en codant le domaine.
+
+**Décision.**
+
+| Cas | Choix |
+|---|---|
+| Deux contrats qui se touchent (fin le 27, début le 27) | Ils se **chevauchent** : les jours de début et de fin sont inclus |
+| Location qui commence dans le passé | **Refusée**. Elle peut commencer aujourd'hui |
+| Contrat qui se termine aujourd'hui | Pas encore en retard : il le devient le **lendemain** |
+| Véhicule non rendu après la date de fin | Il reste occupé **jusqu'à aujourd'hui** inclus : on ne peut pas le louer aujourd'hui, mais on peut le réserver pour plus tard |
+| Annulation par l'utilisateur | Seulement un contrat **en attente** ; un contrat en cours se termine par un retour |
+| Panne pendant une location | Les contrats en attente sont annulés ; le contrat en cours continue, et le véhicule rendu **reste en panne** |
+| Retard qui bloque le suivant | Le contrat suivant est annulé **le jour où il devait démarrer**, pas avant : le véhicule peut encore être rendu à temps |
+| Nom et prénom d'un client | Comparés **sans tenir compte des majuscules** |
+
+**Autres choix de conception.**
+- `Contract` garde l'**identifiant** du client et l'immatriculation du véhicule, pas les objets entiers.
+  On ne charge que le nécessaire, et l'état d'un véhicule n'existe qu'à un seul endroit.
+- Les transitions d'état sont des méthodes (`start`, `cancel`, `markLate`, `complete`) qui refusent une
+  transition interdite (`InvalidStateTransitionException`). Il n'y a pas de `setState`.
+
+**Alternatives écartées.** Annuler le contrat suivant dès que le retard est constaté : on annulerait
+des réservations lointaines pour un jour de retard.
+
+**Conséquences.** Réparer un véhicule en panne n'est pas prévu : le sujet n'en parle pas.
+
+---
+
+## ADR-021 — Le front en trois espaces : nos choix, démo guidée, manipulation libre
+*Date : 2026-12-11*
+
+**Contexte.** Les scénarios préparés et les écrans de gestion étaient des onglets côte à côte : on ne
+voyait pas ce qui était préparé et ce qui était fait en direct. Et rien n'expliquait **pourquoi**
+l'architecture hexagonale, alors que c'est le sujet de la soutenance.
+
+**Décision.**
+- **Nos choix** (page d'accueil) : quatre parties de cinq minutes, une par personne, au format « retenu,
+  écarté, pourquoi ». Chaque partie a cinq écrans, du plus simple au plus technique. Le script est dans
+  `SOUTENANCE.md`.
+- **Démo guidée** : les dix scénarios, groupés par ce qu'ils montrent de l'architecture. Chaque
+  lancement recharge d'abord les données de départ.
+- **Manipulation libre** : les écrans de gestion, l'horloge et le scheduler. Le trajet de la dernière
+  requête y est masqué par défaut.
+- À part, **Pour le groupe** : l'architecture expliquée en six étapes, autour d'un hexagone cliquable. La
+  soutenance présente nos choix, elle ne fait pas un cours : cet espace sert à se préparer.
+
+**Justification.**
+- Recharger les données avant chaque scénario le rend **reproductible**, quel que soit l'ordre ou ce qui
+  a été fait avant.
+- Le coût de l'architecture est présenté aussi : un choix se défend en montrant ses limites.
+
+**Alternatives écartées.** Deux jeux de données séparés, un pour la démo et un pour la manipulation : il
+faudrait deux bases côté API pour un simple confort de présentation.
+
+**Conséquences.**
+- Lancer un scénario **efface** ce qui a été créé en manipulation libre. Le front le dit.
+- « Et si on change ? » est un **raisonnement**, pas une mesure : ces changements n'ont pas été codés.
+
+---
+
+## ADR-022 — Les logs sont dans les adapters
+*Date : 2026-12-11*
+
+**Contexte.** L'API n'écrivait rien quand elle recevait une requête. Pour comprendre un problème, et pour
+montrer en soutenance où une demande s'arrête, il faut une trace côté serveur.
+
+**Décision.**
+- **Adapter IN** : `RequestLoggingFilter` écrit la requête reçue, puis le statut et la durée de la réponse.
+  `RestExceptionHandler` écrit chaque refus, avant le domaine ou par le domaine.
+- **Adapters OUT** : chaque enregistrement écrit une ligne.
+- **Domaine** : aucun log.
+- Les lectures (`GET`) sont au niveau `DEBUG`, donc masquées par défaut : le front en envoie trois après
+  chaque action.
+
+**Justification.**
+- Un logger (SLF4J) est une bibliothèque technique : l'importer dans le domaine casserait l'ADR-002, et
+  `ArchitectureTest` échouerait.
+- Les refus affichent le **nom de l'exception**, pas son message : le message peut contenir un numéro de
+  permis, une donnée personnelle qui n'a rien à faire dans un fichier de logs.
+
+**Alternatives écartées.**
+- *Activer les logs SQL d'Hibernate* : très bavard, et on y lit des tables, pas des actions métier.
+- *Un Port OUT de journalisation* : utile si le métier exigeait un historique. Ici, c'est un besoin
+  technique.
+
+**Conséquences.** La ligne « Enregistrement en base » est écrite avant la validation de la transaction.
+Si celle-ci échoue ensuite, la ligne existe alors que rien n'est enregistré.
