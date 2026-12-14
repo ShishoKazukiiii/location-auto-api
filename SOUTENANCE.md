@@ -37,7 +37,7 @@ nous avons écarté, et pourquoi**.
 | Partie | Écran 1 | Écran 2 | Écran 3 | Écran 4 | Écran 5 |
 |---|---|---|---|---|---|
 | 1 | Le besoin | Les règles à protéger | L'idée simple : l'adaptateur | Trois architectures comparées | Le prix à payer |
-| 2 | Les zones de l'hexagone | Le port et l'adapter, en code | Trois langues, deux traducteurs | Le contrôleur, en code | **Démo** : la console |
+| 2 | Les zones de l'hexagone | Le port et l'adapter, en code | REST : pourquoi, comment | Le contrôleur, en code | **Démo** : la console |
 | 3 | Un pattern par problème | Adapter | Factory et Strategy | **Démo** : changer d'horloge | Template Method, Chain, Proxy ; les écartés |
 | 4 | Pourquoi tester | Un test unitaire | Le faux repository | Intégration et architecture | Le bilan |
 
@@ -152,8 +152,8 @@ Dans l'hexagone, la base dépend du métier : c'est elle qui s'adapte à l'inter
   couche du dessous. Comme nos règles vont évoluer, nous avons préféré que la base dépende du métier.
 - **Pourquoi pas des microservices ?** Nous sommes une seule équipe, avec trois notions très liées. Une
   panne modifie le véhicule et annule ses contrats : aujourd'hui, une seule transaction couvre tout.
-- **Et REST ?** Nous l'utilisons. REST définit comment on appelle l'application, pas comment on range les
-  règles. C'est notre entrée.
+- **Et REST ?** Nous l'utilisons : c'est notre entrée. REST définit comment on appelle l'application, pas
+  comment on range les règles. Elle est présentée en partie 2.
 - **Et l'architecture événementielle ? Peut-on la combiner avec l'hexagonale ?** Oui. L'hexagonale organise
   l'intérieur, l'événementiel est une façon de communiquer. Un écrivain d'événements serait un Adapter
   OUT, un lecteur un Adapter IN. Nous ne l'avons pas utilisée pour la panne, qui doit annuler les contrats
@@ -200,13 +200,20 @@ ne décident pas.
 > des contrats et d'en enregistrer. Elle ne cite aucune technologie, ni JPA ni SQL. En bas, la classe qui
 > parle à la base : elle implémente cette interface. C'est donc la base qui dépend du métier.
 
-### 1:35 — Trois langues
+### 1:35 — REST
 
-**[Clic]** flèche droite. **[Écran 3]** « Le site, le métier et la base ne parlent pas la même langue »
+**[Clic]** flèche droite. **[Écran 3]** « Notre entrée est une API REST, au niveau 2 de maturité »
 
-> Une même réservation existe dans trois langues : du texte JSON pour le site, un objet Contract pour le
-> métier, une ligne pour la base. Les deux traducteurs s'appellent des mappers. Et un bon traducteur ne
-> donne pas son avis : il n'y a aucune règle dans ces deux côtés.
+> Notre entrée est une API REST. REST n'est pas une concurrente de l'hexagone : elle dit comment on appelle
+> l'application de l'extérieur, l'hexagone dit comment on l'organise à l'intérieur. Nous l'avons choisie
+> parce qu'elle n'utilise que HTTP et JSON : n'importe quel client peut nous appeler, sans connaître Java.
+>
+> Le cours donne cinq règles. L'adresse désigne la ressource : le contrat numéro 4. Le verbe dit
+> l'opération : GET pour lire, POST pour créer. La réponse dit le résultat : du JSON et un code. Une
+> exception assumée : annuler est une action du métier, donc une adresse « cancel », et pas une
+> modification du champ état, sinon on pourrait demander n'importe quel état. Les deux dernières règles,
+> les liens et le jeton d'authentification, nous ne les avons pas encore. Cela nous place au niveau 2 du
+> modèle de Richardson, celui de la plupart des API.
 
 ### 2:10 — Le contrôleur, en code
 
@@ -215,7 +222,8 @@ ne décident pas.
 > Voici notre entrée. L'annotation Valid vérifie la forme : une date illisible s'arrête ici, avec un code
 > 400. Ensuite, le contrôleur appelle createContractUseCase, une interface du métier, et traduit la
 > réponse. Aucun « si la voiture est en panne » ici. En bas, la traduction des refus : le métier lève une
-> exception Java, et c'est ici seulement qu'elle devient un 409.
+> exception Java, et c'est ici seulement qu'elle devient un code HTTP : 409 en général, 404 si l'objet
+> est introuvable, 400 si les dates sont incohérentes.
 
 ### 3:00 — La preuve, avec la console
 
@@ -267,6 +275,23 @@ sequenceDiagram
     end
 ```
 
+REST, au niveau 2 du modèle de maturité de Richardson (slide 15 du cours) :
+
+```mermaid
+flowchart BT
+    N0["0 : HTTP comme simple tuyau"] --> N1["1 : des ressources"]
+    N1 --> N2["2 : des verbes et des codes<br/>notre niveau"]
+    N2 --> N3["3 : des liens entre ressources"]
+```
+
+| Règle REST (slide 11) | Chez nous | Respectée ? |
+|---|---|---|
+| 1. L'URI identifie la ressource | `/api/v1/contracts/4` | Oui |
+| 2. Le verbe identifie l'opération | `GET` lit, `POST` crée ; `POST /contracts/4/cancel` pour une action | Oui, avec un écart assumé |
+| 3. La réponse HTTP représente la ressource | JSON, codes 200, 201, 400, 404, 409 | Oui |
+| 4. Les liens relient les ressources | Aucun lien | Non |
+| 5. Un jeton d'authentification | Pas d'authentification | Non |
+
 **Console attendue pour le véhicule en panne** (la ligne `demo/reset` vient du rechargement des données) :
 
 ```
@@ -277,7 +302,7 @@ Refus du domaine : VehicleUnavailableException traduite en 409
 Réponse envoyée : 409
 ```
 
-**À maîtriser :** ADR-005, 009, 016, 019, 022 ; `ContractController`, `RestExceptionHandler`,
+**À maîtriser :** slides 10 à 17 du cours (REST) ; ADR-005, 009, 016, 019, 022 ; `ContractController`, `RestExceptionHandler`,
 `ContractPersistenceAdapter`, `DomainConfiguration`.
 
 ### Questions probables
@@ -288,8 +313,17 @@ Réponse envoyée : 409
   S'ils étaient rangés avec la base, le métier dépendrait d'elle.
 - **Comment Spring relie-t-il tout cela ?** `DomainConfiguration` crée les services du domaine et leur
   donne les adapters. Elle assemble, elle ne contient aucune règle.
+- **Êtes-vous vraiment REST ?** Oui, au niveau 2 de Richardson : des ressources, des verbes et des
+  codes HTTP. Il nous manque les liens dans les réponses (niveau 3) et l'authentification.
 - **`/cancel` dans une adresse, est-ce bien REST ?** C'est un écart assumé : annuler est une action du
-  métier, pas la modification d'un champ. Sinon l'appelant pourrait demander n'importe quel état.
+  métier, pas la modification d'un champ. Avec `PATCH` sur l'état, l'appelant pourrait demander
+  n'importe quel état, par exemple faire revenir un contrat terminé en attente.
+- **Pourquoi pas de `PUT` ni de `DELETE` ?** Le sujet ne demande ni de modifier ni de supprimer un client
+  ou un véhicule. Nous n'ouvrons pas de route sans besoin.
+- **Pourquoi pas le niveau 3, avec des liens ?** Il servirait à un client qui découvre l'API en la
+  parcourant. Notre front connaît déjà les adresses : ces liens ne lui apporteraient rien aujourd'hui.
+- **Pourquoi `/api/v1` ?** Le `v1` permet de publier un jour une version 2, sans casser les clients
+  existants. Le cours l'utilise aussi (slide 12).
 - **Pourquoi la transaction est-elle sur le contrôleur ?** Une panne modifie un véhicule et plusieurs
   contrats : tout doit réussir ou échouer ensemble. Le domaine ne connaît pas Spring, et une transaction
   par enregistrement laisserait une panne à moitié traitée.

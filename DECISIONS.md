@@ -13,6 +13,7 @@ Références utilisées :
 - **[Cockburn]** A. Cockburn, *Hexagonal Architecture (Ports & Adapters)*, 2005.
 - **[Martin]** R. C. Martin, *Clean Architecture*, 2017 (Dependency Rule) et principes SOLID.
 - **[Evans]** E. Evans, *Domain-Driven Design*, 2003.
+- **[GoF]** E. Gamma, R. Helm, R. Johnson, J. Vlissides, *Design Patterns*, 1994.
 
 | # | Décision | Statut |
 |---|---|---|
@@ -607,6 +608,10 @@ verbe HTTP identifie l'opération ([Cours] slides 11 à 13).
   la même façon (`RegistrationNumberFormat`).
 - Les textes sont limités à 255 caractères, la taille des colonnes : au-delà, l'API répond 400.
 - L'API écoute sur le port **8081** : 8080 est souvent déjà pris par d'autres logiciels.
+- **Bilan (2026-12-14)** : l'API respecte les règles 1 à 3 du cours (slide 11), avec l'écart assumé des
+  actions. Elle ne respecte pas la règle 4 (des liens entre ressources) ni la règle 5 (un jeton
+  d'authentification). Elle est donc au **niveau 2** du modèle de maturité de Richardson (slide 15). Pas
+  de `PUT` ni de `DELETE` : le sujet ne demande ni modification ni suppression.
 
 ---
 

@@ -1,36 +1,85 @@
 # location-auto-api
 
-API de gestion des locations automobiles : clients, véhicules et contrats.
-Java 21, Spring Boot 4, architecture hexagonale.
+API de gestion des locations automobiles : les clients, les véhicules et les contrats de location.
+Projet du cours *Architecture logicielle*, écrit en Java 21 avec Spring Boot 4, en **architecture
+hexagonale**.
+
+Le front qui l'utilise : [location-auto-front](https://github.com/ShishoKazukiiii/location-auto-front).
+
+## Ce que fait l'API
+
+Une agence loue des véhicules à des clients. L'API enregistre chaque location dans un **contrat** et
+applique les règles du métier :
+
+- un véhicule en panne, ou déjà loué sur les mêmes dates, ne peut pas être réservé ;
+- une location ne peut pas commencer dans le passé, ni finir avant de commencer ;
+- un client ne peut pas être enregistré deux fois (même nom, prénom et date de naissance), et deux
+  clients n'ont jamais le même numéro de permis ;
+- quand un véhicule tombe en panne, ses locations à venir sont annulées ;
+- chaque nuit, les locations du jour démarrent, et celles dont le véhicule n'est pas rendu à temps
+  passent en retard.
+
+Un contrat passe par ces états :
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING : réservation
+    PENDING --> IN_PROGRESS : jour du départ
+    PENDING --> CANCELLED : annulation, panne, véhicule non rendu
+    IN_PROGRESS --> COMPLETED : retour du véhicule
+    IN_PROGRESS --> LATE : date de fin dépassée
+    LATE --> COMPLETED : retour du véhicule
+```
+
+## L'architecture en une image
+
+Les règles du métier sont au centre, en Java pur. La technique (le web, la base de données) est autour,
+et se branche sur le métier par des interfaces : les **ports**.
+
+```mermaid
+flowchart LR
+    F["Front, Postman"] -- "HTTP + JSON" --> C["Contrôleurs REST<br/>adapter.in"]
+    S["Planificateur nocturne<br/>adapter.in"] --> PI
+    C --> PI["Ports IN"]
+    subgraph D ["domain : les règles, sans Spring"]
+        PI --> SV["Services"] --> PO["Ports OUT"]
+    end
+    PO -.implémenté par.-> A["Adapters JPA<br/>adapter.out"] --> DB[("Base H2")]
+```
+
+| Package | Rôle |
+|---|---|
+| `domain` | Les règles de location, en Java pur, et leurs ports |
+| `adapter.in` | Les entrées : l'API REST et le planificateur |
+| `adapter.out` | La sortie : l'enregistrement en base avec JPA |
+| `application` | L'assemblage des objets au démarrage |
+| `demo` | Les outils de démonstration, actifs seulement avec le profil `demo` |
 
 ## Lancer
+
+Prérequis : **Java 21**. Maven n'est pas nécessaire : le projet fournit son propre lanceur (`mvnw`).
+
+Sous Windows :
+
+```
+.\mvnw.cmd spring-boot:run
+```
+
+Sous macOS ou Linux :
 
 ```
 ./mvnw spring-boot:run
 ```
 
-L'API répond sur `http://localhost:8081/api/v1`. La base est en mémoire : un jeu de données est chargé à
-chaque démarrage.
+On peut aussi lancer `LocationAutoApiApplication` depuis IntelliJ.
 
-## Tester
-
-```
-./mvnw test
-```
-
-## Organisation
-
-| Package | Rôle |
-|---|---|
-| `domain` | Les règles de location, en Java pur, et leurs ports |
-| `adapter.in` | Les entrées : API REST et planificateur |
-| `adapter.out` | La sortie : enregistrement en base avec JPA |
-| `application` | L'assemblage au démarrage |
-| `demo` | Les outils de démonstration, actifs seulement avec le profil `demo` |
-
-`ArchitectureTest` vérifie que le domaine ne dépend d'aucune technologie.
+L'API répond sur <http://localhost:8081/api/v1>. La base est en mémoire : un jeu de données est
+rechargé à chaque démarrage. Pour vérifier qu'elle tourne, ouvrir
+<http://localhost:8081/api/v1/vehicles> : une liste de véhicules s'affiche.
 
 ## Routes
+
+Toutes les adresses commencent par `/api/v1`.
 
 | Verbe et adresse | Action |
 |---|---|
@@ -44,4 +93,32 @@ chaque démarrage.
 Chaque ressource se lit aussi seule : `/customers/{id}`, `/vehicles/{registrationNumber}`,
 `/contracts/{id}`.
 
-Les choix d'architecture sont justifiés dans [DECISIONS.md](DECISIONS.md).
+Exemple de réservation :
+
+```
+POST /api/v1/contracts
+{"customerId": 1, "registrationNumber": "AA-111-AA", "startDate": "2027-01-10", "endDate": "2027-01-15"}
+```
+
+Réponses : `201` si le contrat est créé, `400` si la demande est incorrecte (champ manquant, dates
+incohérentes), `404` si le client ou le véhicule n'existe pas, `409` si la location est impossible avec
+les données existantes (véhicule en panne ou déjà loué). Les erreurs suivent le format
+standard *Problem Details* (RFC 9457).
+
+## Tester
+
+```
+./mvnw test
+```
+
+39 tests : 25 tests unitaires des règles (sans Spring, en une fraction de seconde), 3 tests
+d'architecture, qui vérifient que le domaine ne dépend d'aucune technologie, et 11 tests d'intégration,
+qui envoient de vraies requêtes HTTP.
+
+## Pour en savoir plus
+
+| Document | Contenu |
+|---|---|
+| [DECISIONS.md](DECISIONS.md) | Chaque choix d'architecture, avec les alternatives écartées et pourquoi |
+| [EXPLICATION.md](EXPLICATION.md) | Un guide pas à pas : l'architecture hexagonale, les design patterns, les tests, REST |
+| [SOUTENANCE.md](SOUTENANCE.md) | Le déroulé de notre soutenance |

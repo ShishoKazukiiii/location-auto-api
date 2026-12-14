@@ -1,7 +1,15 @@
-# Comprendre l'architecture hexagonale — et comment on l'applique ici
+# Comprendre l'architecture du projet : hexagone, patterns, tests et REST
 
 Ce document s'adresse aux développeurs qui rejoignent le projet **location-auto-api**.
-Il explique l'architecture hexagonale en général, puis comment elle est appliquée dans ce projet.
+Il explique chaque notion en général, puis comment elle est appliquée dans ce projet.
+
+| Sections | Thème |
+|---|---|
+| [1](#1-le-problème-à-résoudre) à [4](#4-la-règle-de-dépendance-le-point-le-plus-important) | L'architecture hexagonale : le problème, l'idée, les briques, la règle de dépendance |
+| [5](#5-dans-notre-projet) à [8](#8-questions-fréquentes) | Son application chez nous, les erreurs à éviter, les avantages et les coûts, les questions fréquentes |
+| [9](#9-les-design-patterns-dans-notre-projet) | Les design patterns : ceux que nous utilisons, et ceux que nous avons écartés |
+| [10](#10-les-tests--pourquoi-et-comment) | Les tests : pourquoi et comment |
+| [11](#11-rest--pourquoi-et-comment) | REST : pourquoi et comment |
 
 Les choix détaillés et leurs justifications sont dans [DECISIONS.md](DECISIONS.md).
 
@@ -1395,10 +1403,101 @@ Voir DECISIONS.md, ADR-024.
 
 ---
 
+## 11. REST : pourquoi et comment
+
+### 11.1 REST, une architecture différente de l'hexagone ?
+
+Le cours range REST parmi les architectures (slides 10 à 17), comme l'hexagonale. Elles ne répondent
+pourtant pas à la même question :
+
+- **REST** dit comment une application est **appelée de l'extérieur** : par HTTP, avec des adresses et
+  des verbes ;
+- **l'hexagonale** dit comment l'application est **organisée à l'intérieur**.
+
+On n'a donc pas à choisir entre les deux. Chez nous, REST est **la forme de notre Adapter IN** : les
+contrôleurs de `adapter.in.rest`. Demain, une autre entrée (un planificateur, une file de messages, MCP)
+appellerait les mêmes Ports IN, sans rien changer au métier.
+
+```mermaid
+flowchart LR
+    F["Front, Postman,<br/>autre application"] -- "HTTP + JSON<br/>(REST)" --> C["Contrôleurs<br/>Adapter IN"]
+    P["Planificateur"] --> U
+    C --> U["Ports IN"] --> D["Domaine"]
+```
+
+### 11.2 Pourquoi REST
+
+- **Simple à intégrer** (slide 17) : il ne demande que HTTP et JSON. Le front, Postman ou une autre
+  application peuvent nous appeler sans connaître Java.
+- **Standard** : les codes de réponse (201, 404, 409…) ont un sens connu de tous. Un développeur qui
+  découvre l'API comprend la réponse sans lire notre code.
+- **Sans état** : chaque requête contient tout ce qu'il faut. Le serveur ne garde rien entre deux appels.
+- **Écarté** : un autre style d'appel, comme GraphQL ou gRPC, n'était pas demandé et aurait ajouté une
+  technologie à apprendre, pour un front qui n'a besoin que de quelques adresses.
+
+### 11.3 Comment : les cinq règles du cours
+
+| Règle (slide 11) | Chez nous | Respectée ? |
+|---|---|---|
+| 1. L'URI identifie la ressource | `/api/v1/contracts/4`, `/api/v1/vehicles/AA-111-AA` | Oui |
+| 2. Le verbe HTTP identifie l'opération | `GET` lit, `POST` crée | Oui, avec un écart assumé (ci-dessous) |
+| 3. La réponse HTTP représente la ressource | Du JSON, et un code : 200, 201, 400, 404, 409 | Oui |
+| 4. Les liens relient les ressources | Pas de liens dans les réponses | Non |
+| 5. Un paramètre comme jeton d'authentification | Pas d'authentification | Non : limite connue |
+
+**L'écart assumé (règle 2).** Annuler un contrat, rendre un véhicule ou déclarer une panne ne sont pas des
+modifications de champ, mais des **actions métier**. Nous écrivons donc `POST /contracts/4/cancel`, et non
+`PATCH /contracts/4` avec `{"state": "CANCELLED"}`. Avec `PATCH`, l'appelant pourrait demander n'importe
+quel état, par exemple faire revenir un contrat terminé en attente. Voir ADR-016.
+
+**Pas de `PUT` ni de `DELETE`.** Le sujet ne demande ni de modifier un client ou un véhicule, ni d'en
+supprimer. On ne crée pas une route sans besoin.
+
+### 11.4 Le modèle de maturité de Richardson
+
+Le cours le cite (slide 15). Il mesure à quel point une API utilise HTTP :
+
+```mermaid
+flowchart BT
+    N0["Niveau 0 : HTTP comme simple tuyau<br/>une seule adresse pour tout"]
+    N1["Niveau 1 : des ressources<br/>une adresse par notion"]
+    N2["Niveau 2 : des verbes et des codes HTTP<br/>c'est notre niveau"]
+    N3["Niveau 3 : des liens entre ressources<br/>HATEOAS"]
+    N0 --> N1 --> N2 --> N3
+```
+
+Nous sommes au **niveau 2**, celui de la plupart des API. Le niveau 3 ajouterait dans chaque réponse des
+liens vers les actions possibles, par exemple un lien « annuler » seulement si le contrat est en attente.
+Notre front connaît déjà les adresses : ces liens ne lui apporteraient rien aujourd'hui.
+
+### 11.5 Ce qui se passe pour un appel
+
+```mermaid
+sequenceDiagram
+    participant F as Front
+    participant C as ContractController
+    participant H as RestExceptionHandler
+    F->>C: POST /api/v1/contracts {"customerId": 2, ...}
+    alt accepté
+        C-->>F: 201 Created + le contrat en JSON
+    else refusé par le domaine
+        C->>H: VehicleUnavailableException
+        H-->>F: 409 Conflict + ProblemDetail (title, detail, code)
+    end
+```
+
+Les erreurs suivent le format standard *Problem Details* (RFC 9457), que Spring produit tout seul : un
+client sait les lire sans connaître notre API.
+
+---
+
 ## Pour aller plus loin
 
 - Cours *Architecture logicielle* (E. Waguet), slides 39 à 48 : l'architecture hexagonale ; slides 49
-  à 68 : les design patterns ; slides 69 à 74 : les tests.
+  à 68 : les design patterns ; slides 69 à 74 : les tests ; slides 10 à 17 : REST.
+- R. Fielding, *Architectural Styles and the Design of Network-based Software Architectures* (2000) — la
+  thèse qui définit REST.
+- L. Richardson, modèle de maturité REST (2008), présenté par M. Fowler dans *Richardson Maturity Model*.
 - E. Gamma, R. Helm, R. Johnson, J. Vlissides, *Design Patterns* (1994) — le livre du « Gang of Four ».
 - A. Cockburn, *Hexagonal Architecture* (2005) — l'article fondateur.
 - R. C. Martin, *Clean Architecture* (2017) — la règle de dépendance.
