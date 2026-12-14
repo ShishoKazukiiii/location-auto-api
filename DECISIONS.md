@@ -38,6 +38,8 @@ Références utilisées :
 | [ADR-020](#adr-020--précisions-apportées-aux-règles-du-sujet) | Précisions apportées aux règles du sujet | Acceptée |
 | [ADR-021](#adr-021--le-front-en-trois-espaces--nos-choix-démo-guidée-manipulation-libre) | Le front en trois espaces : nos choix, démo guidée, manipulation libre | Acceptée |
 | [ADR-022](#adr-022--les-logs-sont-dans-les-adapters) | Les logs sont dans les adapters | Acceptée |
+| [ADR-023](#adr-023--les-design-patterns-retenus-et-ceux-écartés) | Les design patterns retenus, et ceux écartés | Acceptée |
+| [ADR-024](#adr-024--stratégie-de-test--un-métier-testé-seul-avec-des-faux-écrits-à-la-main) | Stratégie de test : un métier testé seul, avec des faux écrits à la main | Acceptée |
 
 ---
 
@@ -784,6 +786,9 @@ l'architecture hexagonale, alors que c'est le sujet de la soutenance.
 - **Nos choix** (page d'accueil) : quatre parties de cinq minutes, une par personne, au format « retenu,
   écarté, pourquoi ». Chaque partie a cinq écrans, du plus simple au plus technique. Le script est dans
   `SOUTENANCE.md`.
+  *Révision (2026-12-14)* : les consignes demandent d'expliquer l'architecture, les design patterns et
+  les tests. Les quatre parties suivent désormais l'ordre du cours : l'architecture (pourquoi, puis
+  comment), les design patterns (ADR-023), les tests et le bilan (ADR-024).
 - **Démo guidée** : les dix scénarios, groupés par ce qu'ils montrent de l'architecture. Chaque
   lancement recharge d'abord les données de départ.
 - **Manipulation libre** : les écrans de gestion, l'horloge et le scheduler. Le trajet de la dernière
@@ -832,3 +837,71 @@ montrer en soutenance où une demande s'arrête, il faut une trace côté serveu
 
 **Conséquences.** La ligne « Enregistrement en base » est écrite avant la validation de la transaction.
 Si celle-ci échoue ensuite, la ligne existe alors que rien n'est enregistré.
+
+---
+
+## ADR-023 — Les design patterns retenus, et ceux écartés
+*Date : 2026-12-14*
+
+**Contexte.** Le cours présente les design patterns du « Gang of Four » (slides 49 à 68). Les consignes de
+soutenance demandent d'expliquer ceux que nous utilisons, avec le pourquoi et le comment.
+
+**Décision.** Un pattern n'est utilisé que s'il répond à un problème du projet :
+
+| Problème | Pattern | Où |
+|---|---|---|
+| Brancher Spring Data sur notre interface | Adapter | `ContractPersistenceAdapter` et les deux autres adapters OUT |
+| Avoir la bonne horloge selon le contexte | Factory | `DomainConfiguration` et le profil `demo` |
+| Changer d'horloge sans toucher au métier | Strategy | `Clock`, reçue par `ContractService` |
+| Tracer chaque requête sans modifier les contrôleurs | Template Method, Chain of Responsibility | `RequestLoggingFilter` |
+| Une transaction autour de chaque action | Proxy | `@Transactional` |
+| Un seul service partagé | Singleton | Les beans Spring |
+
+**Justification.**
+- Les trois premiers sont **écrits par nous**. Les trois derniers sont **fournis par Spring** : nous les
+  utilisons sans les réécrire.
+- Adapter est le pattern de base de l'architecture hexagonale (ADR-001).
+- L'horloge interchangeable permet de tester le temps sans attendre (ADR-018).
+
+**Alternatives écartées.**
+- **State** pour les états du contrat : une classe par état, soit cinq classes, pour des transitions
+  simples. Des méthodes `start`, `cancel`, `markLate`… qui vérifient l'état suffisent.
+- **Builder** : nos objets sont des records ou des classes simples, construits en une ligne.
+- **Observer** pour la panne : l'annulation des contrats doit se faire tout de suite, dans la même
+  transaction (ADR-019).
+- **Singleton classique** (constructeur privé, `getInstance()`) : il empêcherait de créer un service neuf
+  dans chaque test.
+
+**Conséquences.** Si les états du contrat prennent des comportements très différents, le pattern State
+redeviendra intéressant.
+
+---
+
+## ADR-024 — Stratégie de test : un métier testé seul, avec des faux écrits à la main
+*Date : 2026-12-14*
+
+**Contexte.** Le métier annonce que les règles vont changer. Le cours (slides 69 à 74) distingue les tests
+unitaires, qui isolent une fonction, et les tests d'intégration, qui testent un processus complet.
+
+**Décision.**
+- **Tests unitaires du domaine**, sans Spring, rangés dans le même package que la classe testée. Ils
+  couvrent les cas nominaux, limites et d'exception.
+- Les Ports OUT y sont remplacés par des **faux écrits à la main** (`InMemoryContractRepository`…), et
+  l'horloge par `Clock.fixed`.
+- **Peu de tests d'intégration** (`ApiIntegrationTest`), avec Spring, `MockMvc` et la base H2 : le trajet
+  complet et les codes de réponse.
+- Un **test d'architecture** vérifie le sens des dépendances (ADR-008).
+
+**Justification.**
+- Les tests unitaires tournent en une fraction de seconde : on les lance après chaque modification.
+- Un faux repository vérifie le **résultat** (l'état du contrat), pas la suite des appels. Il est lisible
+  et sert à tous les tests d'un service.
+- H2 est recréée à chaque lancement : les tests d'intégration ne dépendent d'aucune base externe.
+
+**Alternatives écartées.**
+- **Mockito** pour les Ports OUT : utile pour vérifier qu'un appel a eu lieu, mais chaque test devrait
+  reprogrammer les réponses. Nos tests portent sur l'état final.
+- **Tout tester par l'API** : plus lent, et un échec ne dit pas quelle règle est cassée.
+
+**Conséquences.** Les faux doivent suivre les ports : ajouter une méthode à `ContractRepository` oblige à
+l'écrire aussi dans `InMemoryContractRepository`.

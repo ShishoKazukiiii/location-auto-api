@@ -694,8 +694,8 @@ Deux conséquences :
   mêmes. Ce « contrat » est décrit dans DECISIONS.md, ADR-016.
 
 Le front est pensé pour la **soutenance** (ADR-017 et ADR-021). Il a trois espaces pour le jury :
-1. **Nos choix** : la présentation, en quatre parties de cinq minutes (flèches gauche et droite du clavier
-   pour avancer). Les boutons « Lancer en direct » démontrent ce qu'on vient d'affirmer. Qui dit quoi :
+1. **Nos choix** : la présentation, en quatre parties de cinq minutes : l'architecture (pourquoi, puis
+   comment), les design patterns, les tests (flèches gauche et droite du clavier pour avancer). Les boutons « Lancer en direct » démontrent ce qu'on vient d'affirmer. Qui dit quoi :
    voir `SOUTENANCE.md`.
 2. **Démo guidée** : les scénarios préparés. Chaque lancement repart des données de départ.
 3. **Manipulation libre** : on crée, on annule, on avance le temps soi-même. Idéal pour répondre à une
@@ -1106,7 +1106,7 @@ Voir DECISIONS.md, ADR-010.
 périodes**.
 
 Le test :
-1. créer un faux repository en mémoire (`InMemoryContractRepository`, une simple `List`, voir
+1. créer un faux repository en mémoire (`InMemoryContractRepository`, une simple `Map`, voir
    section 4.5) contenant déjà un contrat sur `AB-123-CD` du 20 au 27 ;
 2. créer `new ContractService(fauxRepository, …)` à la main, sans Spring ;
 3. demander une réservation du 22 au 25 sur `AB-123-CD` ;
@@ -1129,9 +1129,277 @@ Voir DECISIONS.md, ADR-014.
 
 ---
 
+## 9. Les design patterns dans notre projet
+
+Le cours (slides 49 à 68) définit un design pattern comme une façon **connue, testée et approuvée** de
+résoudre un problème qui revient souvent. Le livre du « Gang of Four » (1994 ; le cours indique 1999) les range en trois familles :
+
+| Famille | Ce qu'elle règle | Exemples du cours |
+|---|---|---|
+| **Création** | Comment fabriquer les objets | Singleton, Builder, Factory, Abstract Factory, Prototype |
+| **Structure** | Comment assembler les classes | Adapter, Decorator, Composite, Facade, Proxy |
+| **Comportement** | Comment les objets communiquent | Chain of Responsibility, Memento, Strategy, Template Method, State, Observer |
+
+**La bonne démarche** : partir d'un problème et chercher le pattern qui le résout. La mauvaise : partir du
+catalogue et placer le plus de patterns possible. Un pattern sans problème ajoute des classes pour rien.
+
+### 9.1 Adapter (structure)
+
+**Le problème.** Spring Data nous fournit `ContractJpaRepository`, qui sait lire et écrire dans la base.
+Mais il ne connaît pas notre interface `ContractRepository`, et il manipule des `ContractEntity`, pas des
+`Contract`.
+
+**La solution.** Une classe qui implémente **notre** interface et **délègue** à la bibliothèque, en
+traduisant au passage. C'est exactement la définition du cours (slide 60) : « rendre compatible un objet
+avec une interface qu'il n'implémente pas lui-même ».
+
+```mermaid
+classDiagram
+    direction LR
+    class ContractRepository {
+        <<interface>>
+        save(Contract)
+        findByState(ContractState)
+    }
+    class ContractJpaRepository {
+        <<Spring Data>>
+    }
+    ContractService --> ContractRepository : utilise
+    ContractRepository <|.. ContractPersistenceAdapter : implémente
+    ContractPersistenceAdapter --> ContractJpaRepository : délègue
+```
+
+```java
+public Contract save(Contract contract) {
+    return mapper.toDomain(contractJpaRepository.save(mapper.toEntity(contract)));
+}
+```
+
+**Le lien avec l'hexagone.** Ce n'est pas un hasard si on parle d'« Adapter OUT » : l'architecture
+hexagonale applique ce pattern à toutes les frontières de l'application.
+
+### 9.2 Factory (création) et Strategy (comportement) : l'horloge
+
+**Le problème.** `ContractService` a besoin de la date du jour. Mais il en faut trois versions :
+
+| Contexte | Horloge | D'où elle vient |
+|---|---|---|
+| Production | L'heure réelle | `Clock.systemDefaultZone()`, créée par `DomainConfiguration` |
+| Démonstration | Une heure qu'on peut avancer | `DemoClock`, active avec le profil `demo` |
+| Tests | Une heure figée | `Clock.fixed(…)`, créée par le test |
+
+**Strategy** (slide 67) : le service reçoit une `Clock` et l'utilise sans savoir laquelle. Les trois
+versions sont **interchangeables** : on change le comportement sans toucher au service.
+
+```java
+LocalDate today = LocalDate.now(clock);
+```
+
+**Factory** (slide 55) : « produire un objet dépendant du contexte d'exécution », avec une signature
+commune. Ici, le contexte est le profil Spring, et la signature commune est la classe abstraite `Clock`.
+
+```java
+@Bean
+@Profile("!demo")
+Clock systemClock() {
+    return Clock.systemDefaultZone();
+}
+```
+
+```mermaid
+classDiagram
+    direction LR
+    class Clock {
+        <<abstract>>
+        instant()
+    }
+    ContractService --> Clock : utilise
+    Clock <|-- SystemClock : production
+    Clock <|-- DemoClock : démonstration
+    Clock <|-- FixedClock : tests
+```
+
+`SystemClock` et `FixedClock` sont les classes cachées derrière `Clock.systemDefaultZone()` et
+`Clock.fixed(…)`. Seule `DemoClock` est écrite par nous.
+
+**Retenir la différence.** Factory **choisit et crée**, une fois, au démarrage. Strategy, c'est le service
+qui **utilise** l'objet reçu sans connaître sa classe.
+
+### 9.3 Template Method et Chain of Responsibility (comportement) : le filtre de logs
+
+**Le problème.** Écrire chaque requête reçue et chaque réponse dans les logs, sans modifier les trois
+contrôleurs.
+
+**Template Method** (slide 68) : une classe abstraite fixe le déroulé, les sous-classes remplissent les
+étapes. Spring fournit `OncePerRequestFilter` : sa méthode `doFilter` (le déroulé) garantit qu'une requête
+n'est filtrée qu'une fois, puis appelle nos deux étapes, `shouldNotFilter` et `doFilterInternal`.
+
+**Chain of Responsibility** (slide 65) : chaque maillon traite la requête, puis la passe au suivant sans
+le connaître. C'est `chain.doFilter(request, response)`.
+
+```java
+protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) {
+    LOGGER.info("Requête reçue : …");
+    chain.doFilter(request, response);
+    LOGGER.info("Réponse envoyée : …");
+}
+```
+
+```mermaid
+flowchart LR
+    R["Requête"] --> F1["Filtres de Spring"] --> F2["RequestLoggingFilter"] --> CT["ContractController"]
+```
+
+### 9.4 Proxy (structure) : la transaction
+
+**Le problème.** Déclarer une panne modifie un véhicule et plusieurs contrats : tout doit réussir ou
+échouer ensemble (ADR-019).
+
+**La solution.** `@Transactional` sur le contrôleur. Au démarrage, Spring ne donne pas le vrai contrôleur
+au reste de l'application, mais un **proxy** : un objet de même type, placé devant lui (slide 63). À chaque
+appel, le proxy ouvre la transaction, appelle le vrai contrôleur, puis valide ou annule.
+
+```mermaid
+sequenceDiagram
+    participant Sp as Spring MVC
+    participant P as Proxy du contrôleur
+    participant C as ContractController
+    Sp->>P: create(request)
+    P->>P: ouvrir la transaction
+    P->>C: create(request)
+    C-->>P: réponse
+    P->>P: valider, ou annuler si exception
+    P-->>Sp: réponse
+```
+
+### 9.5 Singleton (création) : les beans Spring
+
+Spring ne crée **qu'un seul** `ContractService` pour toute l'application, et le donne à tous ceux qui en
+ont besoin. C'est l'intention du Singleton (slide 53).
+
+La différence avec le Singleton classique : pas de constructeur privé ni de méthode `getInstance()`. C'est
+Spring qui garantit l'unicité. Avantage : dans les tests, on crée autant de services que l'on veut avec un
+simple `new`, ce qu'un Singleton classique empêcherait.
+
+### 9.6 Les patterns écartés
+
+| Pattern | Pourquoi pas | Quand y passer |
+|---|---|---|
+| **State** | Une classe par état : cinq classes pour cinq états aux transitions simples. Une méthode par action (`start`, `cancel`, `markLate`…), qui vérifie l'état, suffit. | Si chaque état avait des comportements très différents |
+| **Builder** | Nos objets sont des records ou des classes simples, qui se construisent en une ligne | Si un objet avait beaucoup de champs facultatifs |
+| **Observer** | Les contrats écouteraient le véhicule. Nous voulons une annulation immédiate, dans la même transaction | Avec une architecture événementielle, pour prévenir d'autres systèmes |
+| **Decorator** | Pas besoin d'enrichir une classe existante | Pour ajouter un cache devant un adapter, comme dans l'exemple du cours |
+
+Voir DECISIONS.md, ADR-023.
+
+---
+
+## 10. Les tests : pourquoi et comment
+
+### 10.1 Pourquoi
+
+Le cours (slide 70) donne trois raisons, qui s'appliquent toutes à notre sujet :
+
+- **la non-régression** : le métier annonce que les règles vont changer. Après chaque modification, les
+  39 tests vérifient qu'aucune autre règle n'est cassée ;
+- **la sérénité** : on peut restructurer le code sans crainte ;
+- **les cas limites** : une location qui finit le 27 et une autre qui commence le 27, un retard constaté
+  le lendemain… Difficiles à vérifier à la main, faciles à écrire en test.
+
+### 10.2 La pyramide des tests
+
+Beaucoup de tests rapides en bas, peu de tests lents en haut :
+
+```mermaid
+flowchart TB
+    I["11 tests d'intégration<br/>Spring, H2, HTTP : quelques secondes"]
+    A["3 tests d'architecture<br/>lecture des imports"]
+    U["25 tests unitaires<br/>domaine seul, sans Spring : une fraction de seconde"]
+    I --- A --- U
+```
+
+| Niveau | Classes | Ce qu'ils prouvent |
+|---|---|---|
+| Unitaire | `PeriodTest`, `ContractServiceTest`, `CustomerServiceTest`, `VehicleServiceTest` | Les règles du métier |
+| Architecture | `ArchitectureTest` | Le sens des dépendances |
+| Intégration | `ApiIntegrationTest`, `LocationAutoApiApplicationTests` | Le trajet complet et les codes HTTP |
+
+### 10.3 Un test unitaire : une seule chose, trois sortes de cas
+
+Un test unitaire vérifie **une seule** fonction (slide 71). Il est rangé dans `src/test/java`, **dans le
+même package** que la classe testée. Il couvre trois sortes de cas :
+
+| Cas | Dans `PeriodTest` (période du 20 au 27 décembre) |
+|---|---|
+| **Nominal** | `overlapsWhenPeriodsShareSeveralDays` : plusieurs jours en commun, chevauchement |
+| **Limite** | `overlapsWhenPeriodsShareOnlyOneDay` : le 27 et le 27 se chevauchent ; `doesNotOverlapWhenPeriodsFollowEachOther` : le 27 et le 28, non |
+| **Exception** | `refusesAnEndBeforeTheStart` : une fin avant le début lève `InvalidPeriodException` |
+
+Chaque test suit la même forme : **préparer** les données, **agir**, **vérifier** le résultat.
+
+```java
+@Test
+void overlapsWhenPeriodsShareOnlyOneDay() {
+    assertTrue(reference.overlaps(december(27, 30)));
+}
+```
+
+Nous nommons les tests par la règle vérifiée (`refusesAnOverlappingPeriod`) plutôt que par la forme du cas
+(`acceptNominalTest`) : on lit la règle sans ouvrir le code.
+
+### 10.4 Isoler le métier : le faux repository et l'horloge fixe
+
+`ContractService` a besoin d'un `ContractRepository`. Pour le tester **seul**, on lui donne une fausse
+implémentation, écrite à la main, qui range les contrats dans une `Map`. Le cours appelle cela un **mock**
+(slide 72) : un objet qui se fait passer pour un autre.
+
+```mermaid
+classDiagram
+    direction LR
+    class ContractRepository {
+        <<interface>>
+    }
+    ContractService --> ContractRepository : utilise
+    ContractRepository <|.. ContractPersistenceAdapter : en production, H2
+    ContractRepository <|.. InMemoryContractRepository : dans les tests, une Map
+```
+
+Le temps, lui, est figé avec `Clock.fixed`. Pour tester un retard, le test crée le service aujourd'hui,
+puis demain :
+
+```java
+private ContractService serviceOn(LocalDate date) {
+    Clock clock = Clock.fixed(date.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
+    return new ContractService(contracts, customers, vehicles, clock);
+}
+```
+
+**C'est l'architecture qui rend cela possible** : le service ne dépend que d'interfaces (le Port OUT et
+`Clock`). Dans une architecture où le service appelle directement `JpaRepository`, il faudrait une base.
+
+**Pourquoi pas Mockito ?** Mockito sert surtout à programmer des réponses et à vérifier qu'une méthode a
+été appelée. Nos tests vérifient plutôt le **résultat** : l'état du contrat après l'action. Un faux
+repository est plus lisible, et le même sert à tous les tests du service.
+
+### 10.5 Les tests d'intégration
+
+Ils testent un **processus complet** (slide 73) : Spring démarre, une vraie requête HTTP est envoyée par
+`MockMvc`, et la base H2 est réellement utilisée. Le cours conseille d'y « mocker » les producteurs : H2
+joue ce rôle, puisque c'est une base en mémoire, recréée à chaque lancement. Les tests ne dépendent donc
+d'aucune base externe et se rejouent à l'infini.
+
+Ils sont **peu nombreux**, car plus lents : ils vérifient le trajet et les codes de réponse, pas chaque
+règle, déjà couverte par les tests unitaires.
+
+Voir DECISIONS.md, ADR-024.
+
+---
+
 ## Pour aller plus loin
 
-- Cours *Architecture logicielle* (E. Waguet), slides 39 à 48 : l'architecture hexagonale.
+- Cours *Architecture logicielle* (E. Waguet), slides 39 à 48 : l'architecture hexagonale ; slides 49
+  à 68 : les design patterns ; slides 69 à 74 : les tests.
+- E. Gamma, R. Helm, R. Johnson, J. Vlissides, *Design Patterns* (1994) — le livre du « Gang of Four ».
 - A. Cockburn, *Hexagonal Architecture* (2005) — l'article fondateur.
 - R. C. Martin, *Clean Architecture* (2017) — la règle de dépendance.
 - E. Evans, *Domain-Driven Design* (2003) — le langage métier au cœur du code.

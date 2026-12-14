@@ -2,35 +2,51 @@
 
 Quatre personnes, cinq minutes chacune. Ce document est pour le groupe : il n'est pas montré.
 
-Le sujet demande de « présenter et justifier vos choix ». On ne fait donc pas un cours sur
-l'hexagone : à chaque étape, on dit **ce qu'on a choisi, ce qu'on a écarté, et pourquoi**.
+## Les consignes
+
+Le sujet demande de « présenter et justifier vos choix ». Les consignes précisent trois thèmes, à expliquer
+chaque fois avec **le pourquoi et le comment** :
+
+1. l'architecture ;
+2. les design patterns ;
+3. les tests unitaires.
+
+C'est exactement l'ordre du cours : l'architecture (slides 39 à 48), les design patterns (49 à 68), puis
+les tests (69 à 74). La soutenance suit ce plan.
+
+```mermaid
+flowchart LR
+    P1["1. L'architecture<br/>pourquoi"] --> P2["2. L'architecture<br/>comment"]
+    P2 --> P3["3. Les design<br/>patterns"]
+    P3 --> P4["4. Les tests<br/>et le bilan"]
+```
 
 | Partie | Thème | Difficulté | Pourquoi |
 |---|---|---|---|
-| 1 | Le besoin et l'architecture | Moyenne | Peu de manipulation, mais c'est elle qui pose l'argument principal |
-| 2 | Les règles de location | Moyenne | Concret et visuel, deux lancements en direct |
-| 3 | L'API et la base | **Élevée** | Trois lancements avec la console, et les questions les plus techniques |
-| 4 | Le temps et le bilan | Moyenne à élevée | Deux lancements, puis la conclusion |
+| 1 | L'architecture : pourquoi | Moyenne | Peu de code, mais elle pose l'argument principal |
+| 2 | L'architecture : comment | Élevée | Du code, trois lancements avec la console |
+| 3 | Les design patterns | **La plus élevée** | Sept patterns à connaître, et les questions les plus pointues |
+| 4 | Les tests et le bilan | Moyenne à élevée | Du code de test, puis la conclusion |
 
-## Le fil commun : cinq écrans par partie
+## Le fil commun : du plus simple au plus technique
 
-Chaque partie va **du plus simple au plus technique**. Le premier écran se comprend sans rien connaître au
-code. Chaque écran répond à une question que le précédent a fait naître.
+Dans chaque partie, le premier écran se comprend sans rien connaître au code. Chaque écran répond à une
+question que le précédent a fait naître. Chaque choix est présenté avec **ce que nous avons retenu, ce que
+nous avons écarté, et pourquoi**.
 
-| Partie | L'idée simple | Nos choix | Dans le code | La preuve |
-|---|---|---|---|---|
-| 1 | Le besoin, puis l'appareil et l'adaptateur (écrans 1 et 2) | Trois architectures (3) | Le port et l'adapter (4) | Le test d'architecture (5) |
-| 2 | Les questions du vendeur (1) | La vie du contrat, nos décisions (2 et 3) | `Period` et `Contract` (4) | Deux lancements (5) |
-| 3 | Trois langues (1) | Deux refus, quatre choix (2 et 3) | Le contrôleur et les erreurs (4) | Trois lancements et la console (5) |
-| 4 | L'histoire du retard (1) | Nos limites et le bilan (4 et 5) | Le planificateur et l'horloge (2) | Deux lancements (3) |
-
-La partie 4 montre sa preuve plus tôt, pour finir la soutenance sur le bilan.
+| Partie | Écran 1 | Écran 2 | Écran 3 | Écran 4 | Écran 5 |
+|---|---|---|---|---|---|
+| 1 | Le besoin | Les règles à protéger | L'idée simple : l'adaptateur | Trois architectures comparées | Le prix à payer |
+| 2 | Les zones de l'hexagone | Le port et l'adapter, en code | Trois langues, deux traducteurs | Le contrôleur, en code | **Démo** : la console |
+| 3 | Un pattern par problème | Adapter | Factory et Strategy | **Démo** : changer d'horloge | Template Method, Chain, Proxy ; les écartés |
+| 4 | Pourquoi tester | Un test unitaire | Le faux repository | Intégration et architecture | Le bilan |
 
 ## Comment lire ce script
 
 - Le texte en citation est **à dire**. Ne le récitez pas mot à mot : gardez les idées et leur ordre,
   avec vos propres mots.
 - **[Écran]**, **[Clic]** et **[Pause]** sont des gestes, à ne pas lire.
+- Les schémas et les encadrés « Pour comprendre » sont **pour vous**, pas pour le jury.
 - Avant chaque lancement, annoncez ce qui va se passer. Le jury sait alors quoi regarder.
 - Chaque lancement ouvre « Démo guidée ». Un clic sur **« Nos choix »** ramène à l'écran où l'on était.
 
@@ -44,101 +60,104 @@ La partie 4 montre sa preuve plus tôt, pour finir la soutenance sur le bilan.
 
 ---
 
-## Partie 1 — Le besoin et l'architecture
+## Partie 1 — L'architecture : pourquoi
 
-**L'idée à faire passer :** les règles vont bouger, donc on les protège.
+**L'idée à faire passer :** les règles vont bouger, donc on les protège, et on accepte d'en payer le prix.
 
 ### 0:00 — Le besoin
 
 **[Écran 1]** « Trois notions, et des règles qui les croisent »
 
-> Bonjour à tous. Nous allons vous présenter notre solution pour la gestion des locations automobiles. Je
-> commence par le besoin et notre choix d'architecture. Puis nous verrons les règles de location, l'API et
-> la base, et enfin la gestion du temps et notre bilan.
+> Bonjour à tous. Nous allons vous présenter notre solution pour la gestion des locations automobiles, en
+> trois temps : l'architecture, les design patterns, et les tests. Je commence par le pourquoi de notre
+> architecture.
 >
 > Le métier nous a donné trois notions : des clients, des véhicules, et des contrats qui les relient.
-> Trois points nous ont marqués. Le métier dit lui-même qu'il manque sûrement des règles : elles vont donc
-> bouger. Un retard arrive sans que personne n'agisse. Et on nous demande un modèle facile à faire évoluer.
->
-> Notre priorité est donc de pouvoir changer une règle sans toucher au reste.
+> Trois points de sa demande nous ont marqués. Il dit lui-même qu'il manque sûrement des règles : elles vont
+> donc bouger. Un retard arrive sans que personne n'agisse. Et on nous demande un modèle facile à faire
+> évoluer.
 
-### 0:55 — L'idée, sans technique
+### 0:45 — Les règles à protéger
 
-**[Clic]** flèche droite. **[Écran 2]** « Nos règles ignorent d'où vient la demande… »
+**[Clic]** flèche droite. **[Écran 2]** « Avant d'accepter une location, le métier pose quatre questions »
+
+> Voici ce que fait le métier avant d'accepter une location : quatre questions, posées dans l'ordre. Au
+> premier « non », on refuse. S'y ajoutent le temps, qui fait passer un contrat en retard, et les pannes,
+> qui annulent des contrats. Ces règles croisent les trois notions, et ce sont elles qui vont changer.
+> Notre priorité est donc de pouvoir les modifier sans toucher au reste.
+
+### 1:30 — L'idée, sans technique
+
+**[Clic]** flèche droite. **[Écran 3]** « Nos règles ignorent d'où vient la demande… »
 
 > Pour y arriver, pensez à un appareil que vous emportez en voyage. Vous ne changez pas l'appareil selon le
-> pays, vous changez l'adaptateur.
->
-> Ici, l'appareil, ce sont nos règles de location. À gauche, ce qui pose une question : le site web, ou un
-> planificateur. À droite, ce qui retient la réponse : la base. Si un jour nous changeons de base, nous
-> changeons l'adaptateur, pas les règles.
+> pays, vous changez l'adaptateur. Ici, l'appareil, ce sont nos règles. À gauche, ce qui pose une
+> question : le site web ou un planificateur. À droite, ce qui garde la réponse : la base. Si un jour nous
+> changeons de base, nous changeons l'adaptateur, pas les règles.
 
-### 1:35 — La comparaison
+### 2:15 — La comparaison
 
-**[Clic]** flèche droite. **[Écran 3]** « Nous avons comparé trois architectures »
+**[Clic]** flèche droite. **[Écran 4]** « Nous avons comparé trois architectures »
 
-> Cette idée porte un nom : l'architecture hexagonale. Avant de la retenir, nous l'avons comparée à deux
-> autres.
+> Cette idée porte un nom : l'architecture hexagonale. Avant de la retenir, nous l'avons comparée.
 >
 > L'architecture en couches demande moins de classes, et elle aurait fonctionné. Mais le métier y dépend de
-> la couche du dessous, celle qui parle à la base. Nous avons préféré l'inverse.
+> la couche du dessous, celle qui parle à la base. Nous avons préféré l'inverse : que la base dépende du
+> métier.
 >
-> Les microservices découpent l'application en plusieurs. Mais nos règles croisent les trois notions :
-> quand une voiture tombe en panne, il faut annuler ses contrats. Il faudrait passer par le réseau, là où
-> un simple appel Java suffit.
+> Les microservices découpent l'application en plusieurs. Or nos règles croisent les trois notions : une
+> panne annule des contrats. Il faudrait passer par le réseau, là où un appel Java suffit.
 
-### 2:35 — Dans le code
+### 3:20 — Le prix à payer
 
-**[Clic]** flèche droite. **[Écran 4]** « Dans le code, c'est la base qui s'adapte au métier »
+**[Clic]** flèche droite. **[Écran 5]** « Notre choix a un prix : une notion, cinq classes »
 
-> Concrètement, voici comment on obtient cet « inverse ». En haut, une interface Java, écrite par le métier.
-> Elle dit : j'ai besoin de retrouver des contrats et d'en enregistrer. Elle ne dit pas comment. C'est ce
-> qu'on appelle un port.
+> Ce choix a un prix, et nous préférons vous le montrer. Un contrat existe sous trois formes : ce que le
+> site envoie, ce que le métier manipule, ce que la base range. Entre elles, il faut des traducteurs. Une
+> seule notion, cinq classes.
 >
-> En bas, la classe qui parle à la base. Elle implémente cette interface : c'est l'adaptateur de tout à
-> l'heure. C'est donc la base qui dépend du métier. Sur le schéma, les flèches vont toutes vers le centre.
+> En échange, renommer un champ du site ne touche ni les règles ni la base. Pour un simple écran de saisie,
+> ce prix serait trop élevé. Ici, les règles vont changer : nous l'acceptons.
 
-### 3:30 — La preuve
+### 4:20 — Transition
 
-**[Clic]** flèche droite. **[Écran 5]** « L'isolation du métier est testée, pas promise »
+> Voilà pour le pourquoi. Voyons maintenant comment c'est construit.
 
-> Reste une question : comment être sûrs que cela reste vrai ? Rien n'empêche un développeur pressé
-> d'importer Spring au milieu des règles.
->
-> Nous avons donc écrit un test qui lit les imports de nos classes. À gauche, nous avons fait l'essai : nous
-> ajoutons un import interdit dans la classe Contract. Le test échoue, et il désigne le fichier et la ligne
-> fautive.
->
-> Nous aurions pu séparer le projet en plusieurs modules. La garantie serait plus forte, mais le projet plus
-> lourd. Pour trois notions, un test suffit.
+### Pour comprendre
 
-### 4:30 — Transition
+Le sens des dépendances, dans les deux architectures comparées. Une flèche se lit « dépend de » :
 
-> Nous avons donc un cœur protégé. Voyons ce qu'il contient : les règles de location.
+```mermaid
+flowchart LR
+    subgraph couches["En couches"]
+        direction TB
+        C1["Présentation"] --> C2["Métier"] --> C3["Accès aux données"]
+    end
+    subgraph hexa["Hexagonale"]
+        direction LR
+        H1["Entrées<br/>REST, planificateur"] --> H2["Métier"]
+        H3["Sorties<br/>base de données"] --> H2
+    end
+```
 
-**À maîtriser :** ADR-001, 002, 008, 009.
+Dans l'hexagone, la base dépend du métier : c'est elle qui s'adapte à l'interface qu'il définit.
+
+**À maîtriser :** ADR-001, 002, 009.
 
 ### Questions probables
 
 - **N'est-ce pas trop pour trois notions ?** Pour de la simple saisie, si. Ici, les règles se croisent,
   dépendent du temps et vont évoluer.
-- **Pourquoi pas ArchUnit ?** Nos trois règles tiennent dans un test court, sans dépendance de plus. Si
-  elles se multiplient, on passera à ArchUnit.
-- **Pourquoi les ports sont-ils dans le domaine ?** Parce que c'est le domaine qui exprime son besoin.
-  S'ils étaient rangés avec la base, le métier dépendrait d'elle.
-- **Quelle différence entre un port et un adapter ?** Le port est une interface : il dit ce qu'il faut
-  faire. L'adapter est une classe : il dit comment, avec une technologie précise.
 - **Pourquoi pas une architecture en couches ?** Elle aurait fonctionné. Mais le métier y dépend de la
-  couche du dessous. Comme nos règles vont évoluer, nous avons préféré que ce soit la base qui dépende du
-  métier.
+  couche du dessous. Comme nos règles vont évoluer, nous avons préféré que la base dépende du métier.
 - **Pourquoi pas des microservices ?** Nous sommes une seule équipe, avec trois notions très liées. Une
-  panne modifie le véhicule et annule ses contrats : aujourd'hui, une seule transaction couvre tout. Avec
-  deux services, le véhicule pourrait être en panne alors que ses contrats restent actifs.
+  panne modifie le véhicule et annule ses contrats : aujourd'hui, une seule transaction couvre tout.
 - **Et REST ?** Nous l'utilisons. REST définit comment on appelle l'application, pas comment on range les
   règles. C'est notre entrée.
-- **Et l'architecture événementielle ?** Elle sert aux traitements asynchrones. Nous voulons annuler les
-  contrats tout de suite, dans la même transaction que la panne. S'il fallait prévenir un autre système,
-  nous ajouterions une file côté sortie.
+- **Et l'architecture événementielle ? Peut-on la combiner avec l'hexagonale ?** Oui. L'hexagonale organise
+  l'intérieur, l'événementiel est une façon de communiquer. Un écrivain d'événements serait un Adapter
+  OUT, un lecteur un Adapter IN. Nous ne l'avons pas utilisée pour la panne, qui doit annuler les contrats
+  dans la même transaction. Pour prévenir un client par e-mail, ce serait le bon choix.
 - **Et MCP ?** Il expose une application à des agents IA. Ce n'est pas demandé, mais ce serait une entrée
   de plus.
 
@@ -151,161 +170,58 @@ microservices n'y sont pas** : c'est nous qui les avons ajoutés à la comparais
 l'application. Pour organiser l'intérieur, le vrai choix était entre les couches et l'hexagonale.
 
 | | En couches | Hexagonale |
-|---|---|---|
-| Sens des dépendances | Présentation → Métier → Infrastructure | Entrées → Métier ← Sorties |
-| Qui dépend de qui ? | Le métier dépend de la couche du dessous | La base s'adapte à l'interface du métier |
-| Point fort | Standard, facile à comprendre (slide 38) | Le métier ne dépend d'aucune technologie |
-
-**Deux pièges à éviter :**
-- Ne pas dire que les couches sont mal découplées. Le cours y recommande des mappers (slide 35), et
-  présente l'hexagonale comme « la suite logique du modèle en couche » (slide 40).
-- Ne pas opposer microservices et hexagonale. Les microservices découpent le système en plusieurs
-  applications, l'hexagonale organise l'intérieur d'une application. Un microservice peut être hexagonal.
+|
 
 ---
 
-## Partie 2 — Les règles de location
+## Partie 2 — L'architecture : comment
 
-**L'idée à faire passer :** une règle est écrite à un seul endroit, et aucun appelant ne la contourne.
+**L'idée à faire passer :** les dépendances vont vers le centre ; l'entrée et la sortie traduisent, elles
+ne décident pas.
 
-### 0:00 — Les questions du vendeur, sans technique
+### 0:00 — Les zones
 
-**[Écran 1]** « Avant d'accepter une location, le métier pose quatre questions »
+**[Écran 1]** « L'hexagone, zone par zone, avec nos classes »
 
-> Merci. Je vais vous présenter le cœur de l'application. Mettez-vous à la place d'un vendeur au comptoir.
-> Un client veut une voiture. La location est-elle bien à venir ? Le client est-il connu ? La voiture
-> est-elle en état ? Est-elle libre ces jours-là ?
+> Merci. Je vais vous montrer comment l'architecture est construite. Au centre, en jaune, le domaine : nos
+> règles, dans les classes Contract, Period et ContractService. Autour, les ports : des interfaces Java. Les
+> ports IN disent ce que l'application sait faire, par exemple créer un contrat. Les ports OUT disent ce dont
+> le métier a besoin, par exemple enregistrer un contrat. À l'extérieur, les adapters : le contrôleur REST
+> et le planificateur à gauche, l'accès à la base à droite. Enfin, l'application assemble le tout au
+> démarrage.
 >
-> Au premier « non », on refuse, et rien n'est enregistré. Si tout est bon, le contrat est créé en attente.
-> Ces questions sont posées à un seul endroit : personne ne peut passer à côté.
+> Une seule règle : les dépendances vont toujours vers le centre.
 
-### 0:50 — La vie du contrat
+### 0:55 — Le port et l'adapter, en code
 
-**[Clic]** flèche droite. **[Écran 2]** « Un contrat ne change d'état que par une action autorisée »
+**[Clic]** flèche droite. **[Écran 2]** « Dans le code, c'est la base qui s'adapte au métier »
 
-> Que devient ensuite ce contrat ? Le jour du départ, il passe en cours. Si le client rend la voiture, il est
-> terminé. S'il ne la rend pas à temps, il est en retard, puis terminé au retour. Et tant qu'il est en
-> attente, il peut être annulé.
->
-> Ces flèches sont les seuls chemins possibles. Un contrat terminé ne redevient jamais en attente.
+> Voici comment on obtient ce sens. En haut, une interface écrite par le métier : j'ai besoin de retrouver
+> des contrats et d'en enregistrer. Elle ne cite aucune technologie, ni JPA ni SQL. En bas, la classe qui
+> parle à la base : elle implémente cette interface. C'est donc la base qui dépend du métier.
 
-### 1:35 — Nos décisions
+### 1:35 — Trois langues
 
-**[Clic]** flèche droite. **[Écran 3]** « Là où la demande était ouverte, nous avons tranché »
+**[Clic]** flèche droite. **[Écran 3]** « Le site, le métier et la base ne parlent pas la même langue »
 
-> La demande laissait des cas ouverts. En voici deux.
->
-> Une voiture n'est pas rendue, et un autre client l'a réservée juste après. Quand annuler son contrat ?
-> Nous avons choisi le jour où il devait démarrer, et pas dès le premier jour de retard, car la voiture peut
-> encore revenir à temps.
->
-> Second cas : une voiture tombe en panne pendant une location. Les contrats en attente sont annulés, comme
-> demandé. Le contrat en cours continue, parce que le client a déjà la voiture.
+> Une même réservation existe dans trois langues : du texte JSON pour le site, un objet Contract pour le
+> métier, une ligne pour la base. Les deux traducteurs s'appellent des mappers. Et un bon traducteur ne
+> donne pas son avis : il n'y a aucune règle dans ces deux côtés.
 
-### 2:25 — Dans le code
-
-**[Clic]** flèche droite. **[Écran 4]** « Dans le code, chaque règle est là où se trouve l'information »
-
-> Où sont écrites ces règles ? Chacune est dans la classe qui possède l'information.
->
-> Prenons la question « la voiture est-elle libre ? ». La classe Period connaît deux dates : elle sait dire
-> si deux périodes ont un jour en commun. C'est la zone rouge du dessin.
->
-> Et pour la vie du contrat, regardez la méthode start. Elle vérifie d'abord que le contrat est en attente,
-> et change son état seulement après. Il n'existe pas de méthode pour choisir un état librement. Voilà
-> pourquoi nos flèches sont les seuls chemins.
-
-### 3:10 — La preuve
-
-**[Clic]** flèche droite. **[Écran 5]** « Ces règles se vérifient sans démarrer l'application »
-
-> Ces règles ne dépendent ni du web ni de la base. Dans nos tests, une simple liste en mémoire remplace la
-> base. Voyons-les aussi sur l'application réelle.
->
-> Bruno a une Peugeot 208 en ce moment. Chloé demande la même voiture, sur des jours communs.
-
-**[Clic]** « Lancer en direct » sur « Un véhicule, un seul client par période ». **[Pause]**
-
-> Refusée. À droite, on voit que la demande s'est arrêtée dans le domaine.
-
-**[Clic]** « Nos choix », puis « Lancer en direct » sur « Une panne annule les contrats en attente ».
-
-> Maintenant, Alice a réservé une Renault Clio, et nous déclarons cette Clio en panne. **[Pause]** Une seule
-> action, sur le véhicule. Et le contrat d'Alice, le numéro 5, a été annulé automatiquement.
-
-### 4:40 — Transition
-
-> Ces règles ne savent rien du web ni de la base. Comment les relie-t-on au reste ? C'est la partie suivante.
-
-**À maîtriser :** ADR-005, 012, 020 ; les classes `Contract`, `Period`, `ContractService`.
-
-### Questions probables
-
-- **Où est la règle du chevauchement ?** `Period` sait comparer deux périodes. `Contract` sait s'il occupe
-  encore le véhicule. `ContractService` pose la question à chaque contrat du véhicule.
-- **Comment testez-vous sans base ?** Le domaine demande un `ContractRepository`, qui est une interface.
-  Dans les tests, on lui donne `InMemoryContractRepository`, une version en mémoire.
-- **Pourquoi un contrat garde-t-il l'identifiant du client et pas le client ?** On ne charge que le
-  nécessaire, et chaque information n'existe qu'à un endroit.
-- **Si une location finit le 27, peut-on en commencer une autre le 27 ?** Non, les deux jours sont inclus :
-  la voiture est encore louée ce jour-là.
-
----
-
-## Partie 3 — L'API et la base
-
-**L'idée à faire passer :** l'entrée et la sortie traduisent, elles ne décident pas.
-
-### 0:00 — Trois langues, sans technique
-
-**[Écran 1]** « Le site, le métier et la base ne parlent pas la même langue »
-
-> Merci. Mon rôle est de vous montrer comment on relie ces règles au reste : le site d'un côté, la base de
-> l'autre.
->
-> Regardez une même réservation. Le site envoie du texte. Le métier manipule un contrat. La base range une
-> ligne dans un tableau. C'est la même information, dans trois langues. Il faut donc un traducteur de chaque
-> côté. Et un bon traducteur ne donne pas son avis : il traduit, et c'est le métier qui décide.
-
-### 0:45 — Deux façons de dire non
-
-**[Clic]** flèche droite. **[Écran 2]** « Une demande mal écrite et une demande refusée… »
-
-> Cela donne deux façons de dire non. Si la date est illisible, la demande s'arrête à l'entrée : c'est le code
-> 400. Inutile de déranger le métier pour une faute de saisie. Si la demande est bien écrite, mais que la
-> voiture est en panne, elle arrive jusqu'au métier, et c'est lui qui refuse : c'est le code 409. Enfin, si
-> tout va bien, elle va jusqu'à la base : code 201.
-
-### 1:25 — Nos choix techniques
-
-**[Clic]** flèche droite. **[Écran 3]** « Quatre choix pour que l'API et la base évoluent séparément »
-
-> Quatre choix en découlent. Je m'arrête sur deux.
->
-> Les adresses, d'abord. Pour annuler un contrat, l'adresse porte le nom de l'action : cancel. Laisser
-> l'appelant modifier le champ « état » serait plus classique en REST. Mais il pourrait demander n'importe
-> quel état, alors que seuls certains chemins sont permis. Nous assumons cet écart.
->
-> Ensuite, la transaction. Une panne modifie un véhicule et plusieurs contrats. Si une écriture échoue, tout
-> doit être annulé. La transaction entoure donc l'action entière, à l'entrée. Sinon, on pourrait avoir une
-> voiture en panne avec des contrats toujours actifs.
-
-### 2:20 — Dans le code
+### 2:10 — Le contrôleur, en code
 
 **[Clic]** flèche droite. **[Écran 4]** « Dans le code, l'entrée transmet et traduit, elle ne juge pas »
 
-> Voici notre traducteur d'entrée. En haut, le contrôleur. L'annotation Valid vérifie la forme : c'est là que
-> naît le 400. Ensuite, il appelle createContractUseCase, qui est une interface du métier, et il traduit la
-> réponse. Il n'y a aucun « si la voiture est en panne ».
->
-> En bas, la traduction des refus. Le métier ne connaît pas les codes web : il lève une exception Java. C'est
-> ici, et seulement ici, qu'elle devient un 409.
+> Voici notre entrée. L'annotation Valid vérifie la forme : une date illisible s'arrête ici, avec un code
+> 400. Ensuite, le contrôleur appelle createContractUseCase, une interface du métier, et traduit la
+> réponse. Aucun « si la voiture est en panne » ici. En bas, la traduction des refus : le métier lève une
+> exception Java, et c'est ici seulement qu'elle devient un 409.
 
-### 3:05 — La preuve, avec la console
+### 3:00 — La preuve, avec la console
 
 **[Clic]** flèche droite. **[Écran 5]** « Le trajet se lit dans les logs du serveur ». Console visible.
 
-> Vérifions côté serveur, avec la console. D'abord, la date illisible.
+> Vérifions côté serveur. D'abord, une date illisible.
 
 **[Clic]** « Lancer en direct » sur « Une date illisible ». **[Montrer la console]**
 
@@ -313,19 +229,43 @@ l'application. Pour organiser l'intérieur, le vrai choix était entre les couch
 
 **[Clic]** « Nos choix », puis « Un véhicule en panne ». **[Montrer la console]**
 
-> Cette fois, refus du domaine. On lit le nom de l'exception, traduite en 409. Et aucune ligne
-> « Enregistrement en base ».
+> Cette fois, refus du domaine : l'exception est traduite en 409, et aucune ligne « Enregistrement en
+> base ».
 
 **[Clic]** « Nos choix », puis « Une réservation valide ». **[Montrer la console]**
 
-> Enfin, une réservation valide : l'enregistrement en base apparaît, puis la réponse 201.
+> Enfin, une réservation valide : l'enregistrement en base, puis la réponse 201.
 
 ### 4:40 — Transition
 
-> Jusqu'ici, quelqu'un envoyait toujours une demande. Que se passe-t-il quand personne ne clique ?
+> Pour écrire ces classes, nous nous sommes appuyés sur des solutions connues : les design patterns.
 
-**À maîtriser :** ADR-005, 016, 019, 022 ; `ContractController`, `RestExceptionHandler`,
-`ContractPersistenceAdapter`.
+### Pour comprendre
+
+Le trajet d'une réservation, et les deux façons de la refuser :
+
+```mermaid
+sequenceDiagram
+    participant S as Site web
+    participant C as ContractController (Adapter IN)
+    participant D as ContractService (domaine)
+    participant A as ContractPersistenceAdapter (Adapter OUT)
+    participant B as Base H2
+    S->>C: POST /contracts (JSON)
+    alt format invalide
+        C-->>S: 400, le domaine n'est pas appelé
+    else format correct
+        C->>D: create(client, immatriculation, période)
+        alt une règle refuse
+            D-->>C: exception du domaine
+            C-->>S: 409
+        else accepté
+            D->>A: save(contrat)
+            A->>B: INSERT INTO contracts
+            C-->>S: 201
+        end
+    end
+```
 
 **Console attendue pour le véhicule en panne** (la ligne `demo/reset` vient du rechargement des données) :
 
@@ -337,127 +277,323 @@ Refus du domaine : VehicleUnavailableException traduite en 409
 Réponse envoyée : 409
 ```
 
+**À maîtriser :** ADR-005, 009, 016, 019, 022 ; `ContractController`, `RestExceptionHandler`,
+`ContractPersistenceAdapter`, `DomainConfiguration`.
+
 ### Questions probables
 
-- **`/cancel` dans une adresse, est-ce bien REST ?** C'est un écart assumé : annuler est une action du
-  métier, pas la modification d'un champ. Les créations et les lectures suivent les conventions.
-- **Pourquoi la transaction est-elle sur le contrôleur ?** Le domaine ne connaît pas Spring, et une
-  transaction par enregistrement laisserait une panne à moitié traitée. Une autre solution serait une
-  enveloppe autour de chaque cas d'utilisation : plus pure, mais avec une classe de plus à chaque fois.
-- **Pourquoi trois formes pour un contrat ?** `ContractRequest` et `ContractResponse` pour le JSON,
-  `Contract` pour les règles, `ContractEntity` pour les tables. Chacun change pour une raison différente.
-- **Qui implémente `ContractRepository` ?** `ContractPersistenceAdapter`. L'interface est dans le domaine,
-  la classe est côté base : c'est donc la base qui dépend du métier, et pas l'inverse.
+- **Quelle différence entre un port et un adapter ?** Le port est une interface : il dit ce qu'il faut
+  faire. L'adapter est une classe : il dit comment, avec une technologie précise.
+- **Pourquoi les ports sont-ils dans le domaine ?** Parce que c'est le domaine qui exprime son besoin.
+  S'ils étaient rangés avec la base, le métier dépendrait d'elle.
 - **Comment Spring relie-t-il tout cela ?** `DomainConfiguration` crée les services du domaine et leur
   donne les adapters. Elle assemble, elle ne contient aucune règle.
+- **`/cancel` dans une adresse, est-ce bien REST ?** C'est un écart assumé : annuler est une action du
+  métier, pas la modification d'un champ. Sinon l'appelant pourrait demander n'importe quel état.
+- **Pourquoi la transaction est-elle sur le contrôleur ?** Une panne modifie un véhicule et plusieurs
+  contrats : tout doit réussir ou échouer ensemble. Le domaine ne connaît pas Spring, et une transaction
+  par enregistrement laisserait une panne à moitié traitée.
 - **Une date de fin avant le début donne quel code ?** 400, comme un début dans le passé. C'est bien le
-  domaine qui refuse, mais la demande est incorrecte en elle-même. Le 409 est réservé à ce qui dépend des
-  données existantes. Dans la réponse, le champ `code` indique que le refus vient du domaine.
+  domaine qui refuse, mais la demande est incorrecte en elle-même. Le champ `code` de la réponse indique
+  que le refus vient du domaine.
 - **Pourquoi le nom de l'exception dans les logs, et pas son message ?** Le message peut contenir un numéro
   de permis, qui est une donnée personnelle.
 
 ---
 
-## Partie 4 — Le temps et le bilan
+## Partie 3 — Les design patterns
 
-**L'idée à faire passer :** le temps est une entrée comme une autre, et nous connaissons nos limites.
+**L'idée à faire passer :** nous sommes partis de nos problèmes pour choisir un pattern, pas l'inverse.
 
-### 0:00 — L'histoire, sans technique
+### 0:00 — Un pattern par problème
 
-**[Écran 1]** « Un retard, personne ne le déclare »
+**[Écran 1]** « Un pattern pour chaque problème »
 
-> Merci. Prenons un cas concret. Chloé devait rendre sa Citroën hier, et elle ne l'a pas fait. David a
-> réservé la même voiture à partir de demain.
+> Merci. Un design pattern, c'est une solution connue et éprouvée à un problème qui revient souvent. Le
+> livre du « Gang of Four » les range en trois familles : la création des objets, leur structure, et leur
+> comportement.
 >
-> Aujourd'hui, Chloé est en retard, mais le contrat de David est maintenu : la voiture peut encore revenir.
-> Demain, si elle n'est toujours pas là, il sera annulé. Personne n'aura cliqué. C'est le temps qui fait
-> avancer les contrats.
+> Nous n'avons pas pris le catalogue pour en placer le plus possible. Nous sommes partis de nos problèmes.
+> Ce tableau en montre six, avec le pattern retenu et la classe où le trouver. Je vais détailler les plus
+> importants.
 
-### 0:45 — Dans le code
+### 0:50 — Adapter
 
-**[Clic]** flèche droite. **[Écran 2]** « Dans le code, le temps est une entrée comme l'API »
+**[Clic]** flèche droite. **[Écran 2]** « Adapter : rendre une bibliothèque compatible avec notre interface »
 
-> Comment le programmer ? Avec un planificateur, qui passe chaque nuit. Regardez ce qu'il fait : il appelle
-> le métier deux fois, pour repérer les retards, puis pour démarrer les contrats prévus. Il ne contient
-> aucune règle. C'est une entrée de l'application, exactement comme l'API.
+> Le premier vient de la famille structure : Adapter. Le problème : Spring Data nous fournit
+> ContractJpaRepository, qui sait parler à la base. Mais il ne connaît pas notre interface, et il manipule
+> des entités, pas nos contrats.
 >
-> Nous aurions pu prévoir un bouton pour le vendeur, au moment où il remet les clés. Il pourrait s'ajouter
-> plus tard, sans modifier les règles.
+> La solution : une classe, ContractPersistenceAdapter, qui implémente notre interface et délègue à la
+> bibliothèque, en traduisant au passage. C'est le même mot que dans « Adapter OUT » : l'hexagone généralise
+> ce pattern à toute l'application.
+
+### 1:40 — Factory et Strategy
+
+**[Clic]** flèche droite. **[Écran 3]** « Factory et Strategy : une horloge que l'on peut remplacer »
+
+> Deuxième problème : le métier a besoin de la date du jour. Mais en démonstration, nous voulons avancer
+> le temps, et dans les tests, le figer.
 >
-> En bas, une seule ligne, mais elle compte : le métier demande la date à une horloge qu'on lui fournit. On
-> peut donc lui donner la date que l'on veut, et tester demain dès aujourd'hui.
+> Nous combinons deux patterns. Strategy, de la famille comportement : ContractService reçoit une horloge
+> et s'en sert, sans savoir laquelle c'est. Les trois horloges sont interchangeables. Et Factory, de la
+> famille création : au démarrage, la configuration fabrique la bonne horloge selon le contexte. Le code
+> montre celle de production ; en démonstration, c'est DemoClock.
 
-### 1:50 — La preuve
+### 2:35 — La preuve : changer d'horloge
 
-**[Clic]** flèche droite. **[Écran 3]** « Demain, en direct »
+**[Clic]** flèche droite. **[Écran 4]** « Changer de stratégie en direct : demain, dès aujourd'hui »
 
-> Faisons-le devant vous. Emma a réservé une voiture à partir d'aujourd'hui. Nous déclenchons le
-> planificateur.
+> Voyons-le en direct. Emma a réservé une voiture pour aujourd'hui. Nous lançons le planificateur.
 
 **[Clic]** « Lancer en direct » sur « Les contrats du jour démarrent ». **[Pause]**
 
-> Son contrat, le numéro 7, vient de démarrer. Maintenant, avançons d'un jour.
+> Son contrat, le numéro 7, démarre. Maintenant, nous avançons l'horloge d'un jour.
 
 **[Clic]** « Nos choix », puis « Lancer en direct » sur « Un retard annule le contrat suivant ». **[Pause]**
 
-> Nous sommes demain. Chloé n'a pas rendu la voiture, et le contrat de David, le numéro 4, est annulé. Nous
-> n'avons modifié aucune donnée à la main, seulement l'horloge. Ces boutons sont des outils de
-> démonstration : ils n'existent pas dans une utilisation normale.
+> Nous sommes demain. Chloé n'a pas rendu sa voiture, et le contrat de David, le numéro 4, est annulé. Nous
+> avons changé d'horloge, pas une ligne du métier.
 
-### 3:00 — Nos limites
+### 3:40 — Ce que Spring fournit, et ce que nous avons écarté
 
-**[Clic]** « Nos choix », puis flèche droite. **[Écran 4]** « Ce que notre version ne fait pas encore »
+**[Clic]** « Nos choix », puis flèche droite. **[Écran 5]** « Les patterns que Spring nous fournit… »
 
-> Soyons clairs sur nos limites. La plus importante : si deux personnes réservent la même voiture au même
-> instant, les deux demandes pourraient passer. La solution est connue : verrouiller le véhicule pendant la
-> vérification.
+> Certains patterns, Spring nous les fournit. Pour écrire chaque requête dans les logs, nous héritons
+> d'une classe de Spring qui fixe le déroulé : c'est Template Method. Nous ne remplissons qu'une étape. Et
+> chain.doFilter passe la requête au maillon suivant : c'est une chaîne de responsabilité. Enfin,
+> l'annotation Transactional fait placer par Spring un proxy devant le contrôleur, qui ouvre et valide la
+> transaction.
 >
-> On ne peut pas non plus déclarer une voiture réparée, car la demande n'en parlait pas. Enfin, il n'y a pas
-> d'authentification, et les données disparaissent à l'arrêt. Ces deux points se traitent à l'entrée et à la
-> sortie, pas dans les règles.
+> Nous en avons aussi écarté. State aurait demandé une classe par état du contrat : cinq classes pour des
+> transitions simples. Une méthode par action, qui vérifie l'état, suffit.
 
-### 3:50 — Conclusion
+### 4:45 — Transition
 
-**[Clic]** flèche droite. **[Écran 5]** « Un choix cohérent avec la demande, et un coût assumé »
+> Tous ces choix ont un point commun : ils rendent le code facile à tester. C'est la dernière partie.
 
-> Revenons au choix du départ. Nous avons gagné des règles regroupées, que l'on teste seules, et qui ne
-> dépendent pas de nos choix techniques. Nous l'avons payé avec plus de classes et des conversions.
->
-> Ferions-nous toujours ce choix ? Non. Pour un simple écran de saisie, une architecture en couches suffirait.
-> Mais ici, les règles se croisent, dépendent du temps et vont évoluer. C'est pour cela que l'architecture
-> hexagonale nous paraît cohérente avec la demande.
->
-> Merci de votre attention. Nous sommes prêts à répondre à vos questions.
+### Pour comprendre
 
-**À maîtriser :** ADR-013, 018, 019, 020 ; `ContractScheduler`, `DomainConfiguration`.
+Les trois patterns principaux, en diagrammes de classes.
+
+```mermaid
+classDiagram
+    direction LR
+    class ContractRepository {
+        <<interface>>
+        save(Contract)
+        findByState(ContractState)
+    }
+    class ContractJpaRepository {
+        <<Spring Data>>
+    }
+    ContractRepository <|.. ContractPersistenceAdapter : implémente
+    ContractPersistenceAdapter --> ContractJpaRepository : délègue
+    ContractService --> ContractRepository : utilise
+```
+
+**Adapter :** le service ne voit que l'interface. L'adapter la relie à une bibliothèque qui l'ignorait.
+
+```mermaid
+classDiagram
+    direction LR
+    class Clock {
+        <<abstract>>
+        instant()
+    }
+    ContractService --> Clock : utilise
+    Clock <|-- SystemClock : production
+    Clock <|-- DemoClock : démonstration
+    Clock <|-- FixedClock : tests
+```
+
+**Strategy :** trois horloges interchangeables. **Factory :** `DomainConfiguration` et le profil Spring
+choisissent laquelle créer. `SystemClock` et `FixedClock` désignent ce que renvoient
+`Clock.systemDefaultZone()` et `Clock.fixed(…)` ; seule `DemoClock` est une classe à nous.
+
+```mermaid
+classDiagram
+    direction LR
+    class OncePerRequestFilter {
+        <<Spring>>
+        doFilter() le déroulé, fixé
+        doFilterInternal() l'étape à écrire
+    }
+    OncePerRequestFilter <|-- RequestLoggingFilter
+```
+
+**Template Method :** Spring écrit le déroulé, nous écrivons une étape.
+
+| Pattern | Famille | Problème résolu | Où |
+|---|---|---|---|
+| Adapter | Structure | Brancher Spring Data sur notre interface | `ContractPersistenceAdapter` |
+| Factory | Création | Choisir l'horloge selon le contexte | `DomainConfiguration`, `@Profile` |
+| Strategy | Comportement | Changer d'horloge sans toucher au métier | `Clock` dans `ContractService` |
+| Template Method | Comportement | Écrire une étape d'un filtre sans réécrire le reste | `RequestLoggingFilter` |
+| Chain of Responsibility | Comportement | Passer la requête au filtre suivant | `chain.doFilter` |
+| Proxy | Structure | Une transaction autour de chaque action | `@Transactional` |
+| Singleton | Création | Un seul service pour toute l'application | Les beans Spring |
+| State | Comportement | **Écarté** : une classe par état, trop lourd | méthodes `start`, `cancel`… de `Contract` |
+| Builder | Création | **Écarté** : nos records se construisent en une ligne | |
+| Observer | Comportement | **Pas utilisé** : il viendrait avec des événements | |
+
+**À maîtriser :** slides 49 à 68 du cours ; `ContractPersistenceAdapter`, `DomainConfiguration`,
+`DemoClock`, `RequestLoggingFilter`.
 
 ### Questions probables
 
+- **Votre Singleton, où est le constructeur privé ?** Il n'y en a pas : c'est Spring qui garantit une seule
+  instance par application. Avantage : dans les tests, on peut créer autant de services que l'on veut,
+  avec un simple `new`.
+- **Strategy et Factory, quelle différence ici ?** Factory choisit et crée l'horloge, une fois, au
+  démarrage. Strategy, c'est le service qui s'en sert sans savoir laquelle il a reçue.
+- **Où est la Factory exactement ?** `DomainConfiguration` fabrique l'horloge système hors du profil
+  `demo` ; avec ce profil, Spring crée `DemoClock`. Le reste du code ne voit qu'une `Clock`.
+- **Pourquoi pas le pattern State pour le contrat ?** Cinq états, des transitions simples. Une classe par
+  état ajouterait cinq classes. Si chaque état avait des comportements très différents, nous y passerions.
+- **Pourquoi pas Observer pour la panne ?** Il faudrait que les contrats écoutent le véhicule. Nous
+  voulons une annulation immédiate, dans la même transaction : un appel direct est plus simple.
+- **Le Mapper est-il un pattern ?** Ce n'est pas un pattern du Gang of Four. Le cours le présente avec
+  l'hexagone (slide 45) : il traduit entre deux modèles.
+- **Proxy, comment le voir ?** Dans le débogueur, la classe du contrôleur injecté porte un nom qui contient
+  `$$SpringCGLIB` : c'est le proxy.
+
+---
+
+## Partie 4 — Les tests et le bilan
+
+**L'idée à faire passer :** l'architecture rend le métier testable seul, vite, et sur n'importe quelle date.
+
+### 0:00 — Pourquoi tester
+
+**[Écran 1]** « Pourquoi tester : pour changer une règle sans crainte »
+
+> Merci. Le métier nous a prévenus : les règles vont changer. Et chaque changement risque d'en casser une
+> autre. Les tests sont notre filet de sécurité : après chaque modification, 39 tests rejouent toutes les
+> règles. Ils vérifient aussi des cas limites, difficiles à tester à la main. Et leur nom documente la
+> règle.
+>
+> Ils sont rangés en pyramide : en bas, 25 tests unitaires du métier, sans Spring, qui tournent en une
+> fraction de seconde. En haut, peu de tests d'intégration, plus lents.
+
+### 0:55 — Un test unitaire
+
+**[Clic]** flèche droite. **[Écran 2]** « Un test unitaire vérifie une seule chose, dans trois sortes de cas »
+
+> Un test unitaire vérifie une seule classe. Ici, Period, une période du 20 au 27 décembre. Comme le
+> recommande le cours, nous testons trois sortes de cas. Le cas nominal : deux périodes avec plusieurs jours
+> en commun se chevauchent. Le cas limite : un seul jour en commun suffit, le 27 et le 27. Et le cas
+> d'exception : une fin avant le début est refusée.
+
+### 1:45 — Le faux repository
+
+**[Clic]** flèche droite. **[Écran 3]** « Tester le métier sans base ni Spring : un faux repository »
+
+> Mais ContractService a besoin d'une base. Comment le tester seul ? Grâce à l'architecture : il ne dépend
+> que d'une interface. Dans les tests, nous lui donnons une fausse implémentation, qui range les contrats
+> dans une simple Map. Le cours appelle cela un mock. Le service ne voit pas la différence.
+>
+> Et pour le temps, nous lui donnons une horloge figée. Pour tester un retard, le test crée le service à la
+> date d'aujourd'hui, puis à celle de demain.
+>
+> Nous n'avons pas pris Mockito : nous vérifions le résultat, pas la liste des appels, et le même faux sert
+> à tous les tests du service.
+
+### 3:00 — Intégration et architecture
+
+**[Clic]** flèche droite. **[Écran 4]** « Intégration et architecture : les deux autres niveaux »
+
+> Deux autres niveaux complètent. Les tests d'intégration démarrent Spring et la base, et envoient de
+> vraies requêtes. Ici : on déclare la Clio en panne, et le contrat d'Alice, le numéro 5, est annulé. Nous en
+> avons peu, car ils sont lents : ils vérifient le trajet complet et les codes de réponse.
+>
+> Et le test d'architecture lit les imports. Si quelqu'un importe Spring dans le métier, il échoue et
+> désigne la ligne. Au total, 39 tests, tous verts.
+
+### 3:55 — Le bilan
+
+**[Clic]** flèche droite. **[Écran 5]** « Ce que nous retenons, et ce qui reste à faire »
+
+> Pour conclure. L'architecture place les règles au centre, sans dépendance au web ni à la base. Les
+> patterns ont chacun résolu un problème précis. Et les tests vérifient le métier seul, sur n'importe
+> quelle date.
+>
+> Il reste du travail : verrouiller un véhicule pendant une réservation, déclarer une réparation,
+> authentifier les utilisateurs et garder les données. Ces deux derniers points se traitent dans les
+> adapters, sans toucher aux règles.
+>
+> Merci de votre attention. Nous sommes prêts à répondre à vos questions.
+
+**S'il reste du temps :** dans IntelliJ, clic droit sur `src/test/java`, puis « Run Tests ». Les 39 tests
+passent en quelques secondes.
+
+### Pour comprendre
+
+Le même port, deux implémentations : la vraie en production, la fausse dans les tests.
+
+```mermaid
+classDiagram
+    direction LR
+    class ContractRepository {
+        <<interface>>
+    }
+    ContractService --> ContractRepository : utilise
+    ContractRepository <|.. ContractPersistenceAdapter : en production, H2
+    ContractRepository <|.. InMemoryContractRepository : dans les tests, une Map
+```
+
+| Niveau | Classes | Nombre | Spring ? | Ce qu'ils prouvent |
+|---|---|---|---|---|
+| Unitaire | `PeriodTest`, `ContractServiceTest`, `CustomerServiceTest`, `VehicleServiceTest` | 25 | Non | Les règles du métier |
+| Architecture | `ArchitectureTest` | 3 | Non | Le sens des dépendances |
+| Intégration | `ApiIntegrationTest`, `LocationAutoApiApplicationTests` | 11 | Oui | Le trajet complet et les codes HTTP |
+
+Les trois sortes de cas du cours (slide 71), dans `PeriodTest` :
+
+| Cas | Test | Ce qu'il vérifie |
+|---|---|---|
+| Nominal | `overlapsWhenPeriodsShareSeveralDays` | Plusieurs jours en commun : chevauchement |
+| Limite | `overlapsWhenPeriodsShareOnlyOneDay`, `doesNotOverlapWhenPeriodsFollowEachOther` | Le 27 et le 27 se chevauchent ; le 27 et le 28, non |
+| Exception | `refusesAnEndBeforeTheStart` | Une fin avant le début lève `InvalidPeriodException` |
+
+**À maîtriser :** slides 69 à 74 du cours ; `ContractServiceTest`, `InMemoryContractRepository`,
+`ApiIntegrationTest`, `ArchitectureTest`.
+
+### Questions probables
+
+- **Vos tests unitaires utilisent-ils des mocks ?** Oui, écrits à la main : `InMemoryContractRepository`
+  implémente le port OUT avec une `Map`. Au sens du cours, il se fait passer pour la base.
+- **Pourquoi pas Mockito ?** Mockito sert surtout à vérifier qu'une méthode a été appelée. Nous vérifions
+  le résultat : l'état du contrat après l'action. Un faux est plus lisible, et il sert à tous les tests.
+- **Le cours dit de mocker les producteurs en intégration. Vous utilisez H2 ?** H2 est une base en
+  mémoire, recréée à chaque lancement : elle joue ce rôle. Les tests ne dépendent d'aucune base externe et
+  se rejouent à l'infini.
+- **Comment testez-vous le temps qui passe ?** Le service reçoit une `Clock`. Le test lui donne
+  `Clock.fixed` à la date voulue, puis une autre au lendemain.
+- **Vos noms de tests ne suivent pas `acceptNominalTest` ?** Nous nommons le test par la règle vérifiée,
+  par exemple `refusesAnOverlappingPeriod`. On lit la règle sans ouvrir le code.
 - **Comment corriger les réservations simultanées ?** En verrouillant le véhicule pendant la vérification.
   Le besoin s'exprime dans un Port OUT, le verrou se pose dans l'adapter de la base.
-- **Les boutons de démo existent-ils en production ?** Non, seulement avec le profil `demo`. Avec un autre
-  profil, ces adresses répondent 404.
-- **Et pour passer à PostgreSQL ?** Une dépendance et de la configuration, puis relancer les tests. Nous ne
-  l'avons pas fait : c'est ce que l'architecture permet, pas un résultat mesuré.
-- **Que se passe-t-il si l'application est éteinte la nuit ?** Le passage est manqué, mais les contrats
-  concernés sont rattrapés au passage suivant : on compare avec la date du jour, pas avec la veille.
+- **Les boutons de démo existent-ils en production ?** Non, seulement avec le profil `demo`. Un test le
+  vérifie : `LocationAutoApiApplicationTests`.
 - **Et si on réserve pour aujourd'hui, en pleine journée ?** Le contrat reste en attente jusqu'au passage
   de la nuit. C'est une limite connue : un bouton du vendeur, à la remise des clés, la lèverait.
-- **Pourquoi le planificateur est-il une entrée ?** Parce qu'il déclenche l'application. Ce qui compte,
-  c'est le sens de l'appel : il appelle le métier, le métier ne l'appelle pas.
 
 ---
 
 ## Avant de commencer
 
 1. Lancer `LocationAutoApiApplication` dans IntelliJ.
-2. Dans `location-auto-front`, lancer `python -m http.server 5500 --bind 127.0.0.1`. Ouvrir `http://localhost:5500` et
-   vérifier « API connectée ».
+2. Dans `location-auto-front`, lancer `python -m http.server 5500 --bind 127.0.0.1`. Ouvrir
+   `http://localhost:5500` et vérifier « API connectée ».
 3. Cliquer sur « Agrandir le texte » pour le vidéoprojecteur.
 4. Lancer une fois les 10 scénarios : ils doivent tous être « Conforme ».
-5. Pour la partie 3, préparer la console d'IntelliJ à côté du navigateur, et la vider.
+5. Pour la partie 2, préparer la console d'IntelliJ à côté du navigateur, et la vider.
+6. Pour la partie 4, garder IntelliJ ouvert sur `src/test/java`.
 
-**Afficher les prénoms :** dans `location-auto-front/js/config.js`, compléter la ligne `presenters`.
+**Afficher les prénoms :** dans `location-auto-front/js/config.js`, compléter la ligne `presenters`, dans
+l'ordre des parties.
 
 **Si l'API ne démarre pas :** continuer sur « Nos choix », qui fonctionne sans elle, et montrer les tests
 dans IntelliJ.
@@ -468,9 +604,9 @@ dans IntelliJ.
 
 | Partie | À couper en premier |
 |---|---|
-| 1 | Le dernier paragraphe, sur les modules séparés |
-| 2 | Le second cas de l'écran 3 : la panne est montrée en direct ensuite |
-| 3 | Le choix des adresses, à l'écran 3 : la question sera sans doute posée |
-| 4 | Le paragraphe sur le bouton du vendeur |
+| 1 | Le paragraphe sur les microservices : il revient dans les questions |
+| 2 | Le troisième lancement, la réservation valide |
+| 3 | Les patterns écartés, à l'écran 5 : ils reviennent dans les questions |
+| 4 | Le paragraphe sur Mockito |
 
-On coupe du texte, jamais une démonstration.
+On coupe du texte, jamais une démonstration, sauf en partie 2 où il y en a trois.
