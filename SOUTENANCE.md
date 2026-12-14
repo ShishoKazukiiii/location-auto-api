@@ -451,7 +451,7 @@ Réponse envoyée : 409
 ## Avant de commencer
 
 1. Lancer `LocationAutoApiApplication` dans IntelliJ.
-2. Dans `location-auto-front`, lancer `python -m http.server 5500`. Ouvrir `http://localhost:5500` et
+2. Dans `location-auto-front`, lancer `python -m http.server 5500 --bind 127.0.0.1`. Ouvrir `http://localhost:5500` et
    vérifier « API connectée ».
 3. Cliquer sur « Agrandir le texte » pour le vidéoprojecteur.
 4. Lancer une fois les 10 scénarios : ils doivent tous être « Conforme ».

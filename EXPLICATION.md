@@ -724,7 +724,7 @@ Java a bien appliqué la règle**, et rien d'autre.
 
 1. Lancer `LocationAutoApiApplication` dans IntelliJ, ou `./mvnw spring-boot:run` (Java 21). L'API
    répond sur `http://localhost:8081/api/v1`.
-2. Dans `location-auto-front`, lancer `python -m http.server 5500`, puis ouvrir `http://localhost:5500`.
+2. Dans `location-auto-front`, lancer `python -m http.server 5500 --bind 127.0.0.1`, puis ouvrir `http://localhost:5500`.
 3. Espace « Démo guidée », bouton « Lancer les 10 scénarios dans l'ordre ».
 
 Les tests (`./mvnw test`) sont organisés comme l'hexagone :
