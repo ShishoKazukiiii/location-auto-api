@@ -25,7 +25,7 @@ flowchart LR
 
 | Partie | Écran 1 | Écran 2 | Écran 3 |
 |---|---|---|---|
-| 1. Le besoin et l'architecture | Le besoin | Les cinq architectures du cours | L'hexagone dans notre code, et le test d'architecture |
+| 1. Le besoin et l'architecture | Le besoin | Les architectures du cours | L'hexagone dans notre code, et le test d'architecture |
 | 2. Le trajet d'une requête | REST | Le contrôleur, en code | **Démo** : la console |
 | 3. Les design patterns | Un pattern par problème | Factory et Strategy, **démo** de l'horloge | Les patterns de Spring ; les écartés |
 | 4. Les tests et le bilan | Un test unitaire | Le faux repository | La pyramide des tests, et le bilan |
@@ -72,15 +72,15 @@ rien ne les fait dépendre de la technique.
 > personne n'agisse ; et une panne touche plusieurs contrats. Notre priorité : changer une règle sans
 > toucher au reste.
 
-### 0:35 — Les cinq architectures du cours
+### 0:35 — Les architectures du cours
 
-**[Clic]** flèche droite. **[Écran 2]** « Les cinq architectures du cours, et notre choix »
+**[Clic]** flèche droite. **[Écran 2]** « Les architectures du cours, et notre choix »
 
-> Le cours présente cinq architectures, qui répondent à deux questions. Pour ranger l'intérieur : en
-> couches, le métier dépend de la base ; nous voulions l'inverse, d'où l'hexagonale. Pour communiquer :
-> REST, retenue pour le site web. L'événementielle traite des messages plus tard : pas pour réserver, qui
-> attend une réponse, mais nous l'utilisons pour prévenir un client quand son contrat est annulé. MCP
-> ouvrirait l'application aux agents IA : ce n'était pas demandé. Ces choix se combinent.
+> Pour ranger l'intérieur, le cours présente deux architectures : en couches, le métier dépend de la
+> base ; nous voulions l'inverse, d'où l'hexagonale. L'événementielle traite des messages plus tard : pas
+> pour réserver, qui attend une réponse, mais nous l'utilisons pour prévenir un client quand son contrat
+> est annulé. MCP ouvrirait l'application aux agents IA : ce n'était pas demandé. Ces choix se
+> combinent.
 
 ### 1:25 — L'hexagone dans notre code
 
@@ -144,6 +144,9 @@ flowchart LR
 - **Votre file d'événements, c'est Kafka ?** Non : la file interne de Spring, la plus simple. Passer à
   RabbitMQ ou Kafka ne changerait que l'Adapter OUT. Il n'y a pas de file de rejet (slide 22) : c'est la
   limite de cette version simple.
+- **Le cours présente REST comme une architecture : pourquoi n'est-il pas dans votre tableau ?** Pour nous,
+  REST est une norme d'échange : il dit comment on appelle l'application par HTTP, pas comment son code
+  est organisé. Chez nous, c'est la forme de l'Adapter IN, présentée en partie 2 avec ses cinq règles.
 - **Et MCP, concrètement ?** Un serveur MCP exposerait des *tools*, comme « créer un contrat ». Il
   appellerait le même `CreateContractUseCase` que le contrôleur, avec les mêmes règles.
 - **Et les microservices ?** Ils ne sont pas dans le cours. Trois notions très liées, une seule équipe :
