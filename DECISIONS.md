@@ -794,6 +794,10 @@ l'architecture hexagonale, alors que c'est le sujet de la soutenance.
   *Révision (2026-12-14)* : les consignes demandent d'expliquer l'architecture, les design patterns et
   les tests. Les quatre parties suivent désormais l'ordre du cours : l'architecture (pourquoi, puis
   comment), les design patterns (ADR-023), les tests et le bilan (ADR-024).
+  *Révision (2026-12-15)* : la soutenance dure quinze minutes en tout. Chaque partie passe à quatre
+  écrans, et chacune montre du code : la première présente les packages, un port et son adapter, et le
+  test d'architecture. L'écran de comparaison reprend les cinq architectures du cours (REST,
+  événementielle, MCP, en couches, hexagonale), rangées selon la question à laquelle elles répondent.
 - **Démo guidée** : les dix scénarios, groupés par ce qu'ils montrent de l'architecture. Chaque
   lancement recharge d'abord les données de départ.
 - **Manipulation libre** : les écrans de gestion, l'horloge et le scheduler. Le trajet de la dernière
