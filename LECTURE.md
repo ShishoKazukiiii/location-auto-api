@@ -50,9 +50,9 @@ nous.
 
 | Partie | Dans EXPLICATION.md | Dans DECISIONS.md | Slides du cours | Code à ouvrir dans IntelliJ |
 |---|---|---|---|---|
-| **1. Le besoin et l'architecture** | Sections 3, 6, 7 et 12 (l'événementiel) | ADR-001, 002, 008, 009, 026 | 4 à 48, surtout 18 à 32 (événementiel et MCP) | `ArchitectureTest`, `ContractRepository`, `ContractPersistenceAdapter` |
+| **1. Le besoin et l'architecture** | Sections 3, 6, 7 et 12 (l'événementiel) | ADR-001, 002, 008, 009, 026, 027 | 4 à 48, surtout 18 à 32 (événementiel et MCP) | `ArchitectureTest`, `ContractRepository`, `ContractPersistenceAdapter` |
 | **2. Le trajet d'une requête** | Section 11, REST et RESTful | ADR-005, 016, 019, 022, 025 | 10 à 17 | `ContractController`, `RestExceptionHandler`, `ApiTokenFilter`, `ContractRestMapper` |
-| **3. Les design patterns** | Section 9, les design patterns | ADR-018, 023, 026 | 49 à 68 | `DomainConfiguration`, `DemoClock`, `RequestLoggingFilter`, `CustomerNotificationListener` |
+| **3. Les design patterns** | Section 9, les design patterns | ADR-018, 023, 026, 027 | 49 à 68 | `DomainConfiguration`, `DemoClock`, `RequestLoggingFilter`, `CustomerNotificationListener` |
 | **4. Les tests et le bilan** | Section 10, les tests | ADR-024 | 69 à 74 | `PeriodTest`, `ContractServiceTest`, `InMemoryContractRepository`, `RecordingEventPublisher` |
 
 [DECISIONS.md](DECISIONS.md) se lit **ADR par ADR**, pas en entier. Chaque ADR explique un choix, ce qui a

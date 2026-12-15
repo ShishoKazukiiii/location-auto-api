@@ -51,7 +51,7 @@ class VehicleServiceTest {
         assertEquals(ContractState.COMPLETED, stateOf(completed));
         assertEquals(ContractState.PENDING, stateOf(otherVehicle));
         assertEquals(List.of(new ContractCancelledEvent(pending.getId(), 1L, CLIO,
-                ContractCancelledEvent.Reason.VEHICLE_BROKEN_DOWN)), events.events());
+                ContractCancelledEvent.Reason.VEHICLE_BROKEN_DOWN)), events.events(ContractCancelledEvent.class));
     }
 
     @Test

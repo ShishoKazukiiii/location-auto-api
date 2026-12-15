@@ -1,8 +1,8 @@
 package org.imt.locationautoapi.domain.port.out;
 
-import org.imt.locationautoapi.domain.event.ContractCancelledEvent;
+import org.imt.locationautoapi.domain.event.ContractEvent;
 
 public interface ContractEventPublisher {
 
-    void publish(ContractCancelledEvent event);
+    void publish(ContractEvent event);
 }

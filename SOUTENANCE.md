@@ -78,8 +78,8 @@ rien ne les fait dépendre de la technique.
 
 > Pour ranger l'intérieur, le cours présente deux architectures : en couches, le métier dépend de la
 > base ; nous voulions l'inverse, d'où l'hexagonale. L'événementielle traite des messages plus tard : pas
-> pour réserver, qui attend une réponse, mais nous l'utilisons pour prévenir un client quand son contrat
-> est annulé. MCP ouvrirait l'application aux agents IA : ce n'était pas demandé. Ces choix se
+> pour réserver, qui attend une réponse, mais nous l'utilisons pour prévenir le client : réservation
+> confirmée, retard, annulation. MCP ouvrirait l'application aux agents IA : ce n'était pas demandé. Ces choix se
 > combinent.
 
 ### 1:25 — L'hexagone dans notre code
@@ -134,10 +134,14 @@ flowchart LR
   une notion, cinq classes. En échange, renommer un champ du JSON ne touche ni les règles ni les tables.
 - **Quelle différence entre un port et un adapter ?** Le port est une interface : il dit ce qu'il faut
   faire. L'adapter est une classe : il dit comment, avec une technologie précise.
-- **Comment combinez-vous l'hexagonale et l'événementielle ?** À chaque annulation, le domaine publie un
-  `ContractCancelledEvent` par un Port OUT. L'écrivain est un Adapter OUT, le lecteur, qui prévient le
+- **Comment combinez-vous l'hexagonale et l'événementielle ?** À chaque réservation, retard ou annulation,
+  le domaine publie un événement (`ContractConfirmedEvent`, `ContractLateEvent`, `ContractCancelledEvent`)
+  par un Port OUT. L'écrivain est un Adapter OUT, le lecteur, qui prévient le
   client, un Adapter IN. Le lecteur est asynchrone (`@Async`) et n'est appelé qu'après la validation de la
   transaction (`@TransactionalEventListener`).
+- **Quels événements, et pourquoi ceux-là ?** Les trois moments qui concernent le client. Le retard et
+  l'annulation sont décidés par le système, sans que le client agisse : sans message, il ne le saurait
+  pas. Spring appelle la méthode du lecteur qui attend ce type d'événement.
 - **Pourquoi l'annulation elle-même n'est-elle pas un événement ?** Elle doit se faire dans la même
   transaction que la panne : sinon, un véhicule en panne garderait un moment des contrats en attente.
   L'événement sert à prévenir, pas à décider.
@@ -370,7 +374,7 @@ classDiagram
   démarrage du jour, le retard. Avec `LocalDate.now()`, on ne pourrait ni tester demain, ni le montrer.
 - **Pourquoi pas State pour le contrat ?** Cinq états, des transitions simples : une méthode par action,
   qui vérifie l'état, suffit.
-- **Où est Observer ?** Le domaine publie `ContractCancelledEvent` sans savoir qui l'écoute ;
+- **Où est Observer ?** Le domaine publie ses événements de contrat sans savoir qui les écoute ;
   `CustomerNotificationListener` s'y abonne. On peut ajouter un lecteur sans toucher au métier.
 - **Pourquoi pas Observer pour la panne elle-même ?** Les contrats écouteraient le véhicule. Nous voulons
   une annulation immédiate, dans la même transaction. Observer sert à prévenir, pas à décider.
@@ -406,7 +410,7 @@ classDiagram
 
 **[Clic]** flèche droite. **[Écran 3]** « La pyramide des tests, et ce que nous retenons »
 
-> En tout, 46 tests : 28 unitaires, sans Spring, en une fraction de seconde ; 3 d'architecture ; et 15
+> En tout, 50 tests : 30 unitaires, sans Spring, en une fraction de seconde ; 3 d'architecture ; et 17
 > d'intégration, avec Spring et de vraies requêtes HTTP.
 >
 > Pour conclure : des règles au centre, des patterns choisis pour un problème, et des tests qui le
@@ -430,16 +434,16 @@ classDiagram
 
 | Niveau | Classes | Nombre | Spring ? | Ce qu'ils prouvent |
 |---|---|---|---|---|
-| Unitaire | `PeriodTest`, `ContractServiceTest`, `CustomerServiceTest`, `VehicleServiceTest` | 28 | Non | Les règles du métier |
+| Unitaire | `PeriodTest`, `ContractServiceTest`, `CustomerServiceTest`, `VehicleServiceTest` | 30 | Non | Les règles du métier |
 | Architecture | `ArchitectureTest` | 3 | Non | Le sens des dépendances |
-| Intégration | `ApiIntegrationTest`, `LocationAutoApiApplicationTests` | 15 | Oui | Le trajet complet et les codes HTTP |
+| Intégration | `ApiIntegrationTest`, `LocationAutoApiApplicationTests` | 17 | Oui | Le trajet complet et les codes HTTP |
 
 **À maîtriser :** slides 69 à 74 du cours ; ADR-024 ; `PeriodTest`, `ContractServiceTest`,
 `InMemoryContractRepository`, `ApiIntegrationTest`.
 
 ### Questions probables
 
-- **Pourquoi tester ?** Non-régression : 46 tests rejouent toutes les règles après chaque modification.
+- **Pourquoi tester ?** Non-régression : 50 tests rejouent toutes les règles après chaque modification.
   Et les cas limites, comme le 27 et le 27, sont difficiles à vérifier à la main.
 - **Pourquoi pas Mockito ?** Il sert surtout à vérifier qu'une méthode a été appelée. Nous vérifions
   l'état du contrat après l'action. Un faux est plus lisible, et il sert à tous les tests.
@@ -450,7 +454,8 @@ classDiagram
 - **Le cours dit de mocker les producteurs en intégration. Vous utilisez H2 ?** H2 est en mémoire,
   recréée à chaque lancement : elle joue ce rôle, sans base externe.
 - **Comment testez-vous les événements ?** Un faux écrivain, `RecordingEventPublisher`, garde les
-  événements dans une liste : le test vérifie la raison de chaque annulation. En intégration, le test
+  événements dans une liste : les tests vérifient la confirmation, le rappel de retard (seulement le
+  lendemain de la date de fin) et la raison de chaque annulation. En intégration, le test
   attend la notification dans la console, puisque le lecteur est asynchrone.
 - **Comment testez-vous le temps qui passe ?** Le service reçoit `Clock.fixed` à la date voulue, puis une
   autre au lendemain.

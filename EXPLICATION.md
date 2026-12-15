@@ -332,7 +332,8 @@ org.imt.locationautoapi
 │   │   ├── Customer, Period           (records : ils ne changent pas)
 │   │   └── VehicleState, ContractState (enums)
 │   ├── event
-│   │   └── ContractCancelledEvent      (record : un fait du métier)
+│   │   ├── ContractEvent               (interface scellée : ce que tout événement contient)
+│   │   └── ContractConfirmedEvent, ContractLateEvent, ContractCancelledEvent (records : des faits du métier)
 │   ├── exception
 │   │   ├── DomainException, NotFoundException (parents communs)
 │   │   ├── InvalidPeriodException, InvalidStateTransitionException
@@ -387,7 +388,7 @@ org.imt.locationautoapi
 | Package | Contient | A le droit d'importer |
 |---|---|---|
 | `domain.model` | Les objets métier : `Customer`, `Vehicle`, `Contract`, leurs états (`VehicleState`, `ContractState`) et l'objet-valeur `Period` (une date de début et une date de fin, capable par exemple de dire si elle chevauche une autre période). Ils portent les données **et** les règles : on ne peut pas les créer ni les modifier dans un état invalide (ex. un véhicule en panne ne peut pas être loué). | `domain` et Java standard uniquement |
-| `domain.event` | Les événements du métier : `ContractCancelledEvent`, publié à chaque annulation (section 12). | `domain` et Java standard uniquement |
+| `domain.event` | Les événements du métier : `ContractConfirmedEvent`, `ContractLateEvent` et `ContractCancelledEvent`, publiés à chaque réservation, retard et annulation (section 12). | `domain` et Java standard uniquement |
 | `domain.exception` | Les exceptions métier, levées quand une règle est violée. `DomainException` est leur parent commun. Ce sont des exceptions Java pures : c'est l'Adapter IN qui les traduit en codes HTTP (409, 404…), le domaine ne connaît pas HTTP. | `domain` et Java standard uniquement |
 | `domain.port.in` | Les **Ports IN** : une interface par cas d'utilisation (ex. `CreateContractUseCase` pour louer un véhicule, `DeclareVehicleBrokenDownUseCase` pour déclarer une panne). | `domain` et Java standard uniquement |
 | `domain.port.out` | Les **Ports OUT** : les interfaces des besoins du domaine (ex. `VehicleRepository`), écrites avec ses propres objets. | `domain` et Java standard uniquement |
@@ -1523,8 +1524,9 @@ avec un simple `new`, ce qu'un Singleton classique empêcherait.
 
 ### 9.8 Observer (comportement) : prévenir sans savoir qui écoute
 
-**Le problème.** Quand un contrat est annulé, le client doit être prévenu. Mais le métier ne doit pas
-savoir **comment** (e-mail, SMS) ni **qui** d'autre pourrait être intéressé demain.
+**Le problème.** Quand une réservation est confirmée, quand un véhicule n'est pas rendu à temps, ou
+quand un contrat est annulé, le client doit être prévenu. Mais le métier ne doit pas savoir **comment**
+(e-mail, SMS) ni **qui** d'autre pourrait être intéressé demain.
 
 **Le pattern.** Observer : un objet annonce un changement ; ceux qui se sont abonnés sont prévenus. Celui
 qui annonce ne connaît pas ses abonnés, et on peut en ajouter sans le modifier. Le cours le cite parmi les
@@ -1536,11 +1538,12 @@ s'abonne par une annotation :
 ```java
 @Async
 @TransactionalEventListener
-public void notifyCustomer(ContractCancelledEvent event) {
+public void remindLateReturn(ContractLateEvent event) {
 }
 ```
 
-Spring trouve tout seul les méthodes qui attendent un `ContractCancelledEvent` et les appelle. Le détail
+Spring trouve tout seul la méthode qui attend ce **type** d'événement et l'appelle : un
+`ContractLateEvent` va à `remindLateReturn`, un `ContractCancelledEvent` à `notifyCancellation`. Le détail
 est dans la section 12.
 
 **Où nous ne l'utilisons pas, et pourquoi.** L'annulation des contrats lors d'une panne n'est **pas** un
@@ -1587,7 +1590,7 @@ Voir DECISIONS.md, ADR-023.
 Le cours (slide 70) donne trois raisons, qui s'appliquent toutes à notre sujet :
 
 - **la non-régression** : le métier annonce que les règles vont changer. Après chaque modification, les
-  46 tests vérifient qu'aucune autre règle n'est cassée ;
+  50 tests vérifient qu'aucune autre règle n'est cassée ;
 - **la sérénité** : on peut restructurer le code sans crainte ;
 - **les cas limites** : une location qui finit le 27 et une autre qui commence le 27, un retard constaté
   le lendemain… Difficiles à vérifier à la main, faciles à écrire en test.
@@ -1598,9 +1601,9 @@ Beaucoup de tests rapides en bas, peu de tests lents en haut :
 
 ```mermaid
 flowchart TB
-    I["15 tests d'intégration<br/>Spring, H2, HTTP : quelques secondes"]
+    I["17 tests d'intégration<br/>Spring, H2, HTTP : quelques secondes"]
     A["3 tests d'architecture<br/>lecture des imports"]
-    U["28 tests unitaires<br/>domaine seul, sans Spring : une fraction de seconde"]
+    U["30 tests unitaires<br/>domaine seul, sans Spring : une fraction de seconde"]
     I --- A --- U
 ```
 
@@ -1686,7 +1689,8 @@ Voir DECISIONS.md, ADR-024.
 ### 11.1 REST, une architecture différente de l'hexagone ?
 
 Le cours range REST parmi les architectures (slides 10 à 17), comme l'hexagonale. Elles ne répondent
-pourtant pas à la même question :
+pourtant pas à la même question, et c'est pourquoi notre présentation ne met pas REST dans le tableau des
+architectures (partie 1) mais le présente comme **la norme d'échange** de notre entrée web (partie 2) :
 
 - **REST** dit comment une application est **appelée de l'extérieur** : par HTTP, avec des adresses et
   des verbes ;
@@ -1979,19 +1983,30 @@ sont **faiblement couplés**. On peut ajouter un lecteur sans toucher à l'écri
 
 ### 12.2 Pourquoi chez nous
 
-**Le besoin.** Un contrat peut être annulé **sans que le client le sache** : quand son véhicule tombe en
-panne, ou quand le client précédent ne l'a pas rendu à temps. Le client doit être prévenu.
+**Le besoin.** Trois moments de la vie d'un contrat concernent le client, sans qu'il soit forcément
+devant l'écran :
+
+| Événement | Quand | Ce que le client reçoit |
+|---|---|---|
+| `ContractConfirmedEvent` | Une réservation est créée | « Votre réservation est confirmée », avec les dates |
+| `ContractLateEvent` | La nuit, le planificateur passe un contrat en retard | « Le véhicule devait être rendu le … » |
+| `ContractCancelledEvent` | Un contrat est annulé : à sa demande, panne, véhicule non rendu | « Votre contrat est annulé », avec la raison |
+
+Les deux derniers sont les plus importants : le client n'a rien fait, c'est le système qui a changé
+l'état de son contrat. Sans message, il ne le saurait pas.
 
 **Pourquoi un événement, et pas un simple appel ?**
 
 | Question | Un appel direct dans `ContractService` | Un événement |
 |---|---|---|
-| Le métier doit-il savoir **comment** on prévient ? | Oui : e-mail, SMS… dans le service | Non : il dit seulement « ce contrat est annulé » |
+| Le métier doit-il savoir **comment** on prévient ? | Oui : e-mail, SMS… dans le service | Non : il dit seulement « ce contrat est annulé », « en retard »… |
 | Ajouter un autre lecteur (statistiques, SMS) ? | Modifier le service | Ajouter un lecteur, sans toucher au métier |
 | Si l'envoi de l'e-mail est lent ? | La requête attend | La réponse part tout de suite, l'envoi suit |
 | Si l'envoi échoue ? | L'annulation risque d'échouer avec lui | L'annulation est déjà enregistrée |
 
-**Ce qui reste synchrone, et pourquoi.** L'**annulation** elle-même n'est pas un événement : elle se fait
+**Ce qui reste synchrone, et pourquoi.** La **réservation**, le **passage en retard** et l'**annulation**
+eux-mêmes ne sont pas des événements : ce sont des décisions du métier, prises tout de suite. Par exemple,
+l'annulation : elle se fait
 tout de suite, dans la même transaction que la panne (ADR-019). Un véhicule en panne avec des contrats
 encore en attente serait une incohérence. L'événement sert à **prévenir**, pas à **décider**.
 
@@ -2004,7 +2019,7 @@ C'est le cas que nous avions annoncé dans le choix des architectures (ADR-021) 
 flowchart LR
     subgraph D["Domaine"]
         S["ContractService<br/>VehicleService"]
-        E["ContractCancelledEvent"]
+        E["ContractConfirmedEvent<br/>ContractLateEvent<br/>ContractCancelledEvent"]
         P["Port OUT<br/>ContractEventPublisher"]
     end
     W["Adapter OUT, l'écrivain<br/>SpringContractEventPublisher"]
@@ -2019,11 +2034,35 @@ flowchart LR
 Le schéma suit exactement l'hexagone : le domaine **déclare son besoin** dans un Port OUT ; un Adapter OUT
 le réalise ; un Adapter IN reçoit l'événement.
 
-**1. L'événement : un fait du métier.** `domain/event/ContractCancelledEvent.java`. C'est un `record` : un
-fait passé ne change plus.
+**1. Les événements : des faits du métier.** Dans `domain/event/`. Chacun est un `record` : un fait passé
+ne change plus. Ils partagent une interface, `ContractEvent`, qui dit ce que tout événement de contrat
+contient :
 
 ```java
-public record ContractCancelledEvent(Long contractId, Long customerId, String registrationNumber, Reason reason) {
+public sealed interface ContractEvent permits ContractConfirmedEvent, ContractLateEvent, ContractCancelledEvent {
+
+    Long contractId();
+
+    Long customerId();
+
+    String registrationNumber();
+}
+```
+
+`sealed … permits` : la liste des événements est **fermée**, le compilateur connaît les trois. Chaque
+événement ajoute ce qui lui est propre :
+
+```java
+public record ContractConfirmedEvent(Long contractId, Long customerId, String registrationNumber,
+                                     LocalDate startDate, LocalDate endDate) implements ContractEvent {
+}
+
+public record ContractLateEvent(Long contractId, Long customerId, String registrationNumber, LocalDate endDate)
+        implements ContractEvent {
+}
+
+public record ContractCancelledEvent(Long contractId, Long customerId, String registrationNumber, Reason reason)
+        implements ContractEvent {
 
     public enum Reason {
         CUSTOMER_REQUEST,
@@ -2033,18 +2072,44 @@ public record ContractCancelledEvent(Long contractId, Long customerId, String re
 }
 ```
 
+**Pourquoi un type par événement, et pas un seul avec un champ « type » ?** Chaque événement porte des
+données différentes (des dates pour la confirmation, une raison pour l'annulation). Avec un type par
+événement, chaque lecteur reçoit exactement ce dont il a besoin, et Spring choisit le bon lecteur selon le
+type.
+
 **2. Le besoin du métier : un Port OUT.** `domain/port/out/ContractEventPublisher.java`. Le domaine dit
 « je publie », sans savoir où ni comment :
 
 ```java
 public interface ContractEventPublisher {
 
-    void publish(ContractCancelledEvent event);
+    void publish(ContractEvent event);
 }
 ```
 
-**3. Le métier publie à chaque annulation.** Dans `domain/service/ContractService.java`, quand le
-planificateur annule un contrat :
+Un seul port pour les trois événements : le métier n'a qu'une façon de dire « il s'est passé quelque
+chose ».
+
+**3. Le métier publie juste après chaque décision.** Dans `domain/service/ContractService.java`, à la
+création :
+
+```java
+Contract saved = contractRepository.save(new Contract(customerId, registrationNumber, period));
+eventPublisher.publish(new ContractConfirmedEvent(saved.getId(), customerId, registrationNumber,
+        period.startDate(), period.endDate()));
+return saved;
+```
+
+Quand le planificateur constate un retard :
+
+```java
+contract.markLate();
+Contract saved = contractRepository.save(contract);
+eventPublisher.publish(new ContractLateEvent(saved.getId(), saved.getCustomerId(),
+        saved.getRegistrationNumber(), saved.getPeriod().endDate()));
+```
+
+Quand le planificateur annule un contrat :
 
 ```java
 if (vehicle.isBrokenDown() || vehicleNotReturned) {
@@ -2068,23 +2133,39 @@ l'événement dans la file interne de Spring :
 public class SpringContractEventPublisher implements ContractEventPublisher {
 
     @Override
-    public void publish(ContractCancelledEvent event) {
-        LOGGER.info("Événement publié : contrat n°{} annulé ({})", event.contractId(), event.reason());
+    public void publish(ContractEvent event) {
+        LOGGER.info("Événement publié : {} pour le contrat n°{}", event.getClass().getSimpleName(), event.contractId());
         applicationEventPublisher.publishEvent(event);
     }
 }
 ```
 
-**5. Le lecteur : un Adapter IN.** `adapter/in/event/CustomerNotificationListener.java` :
+**5. Le lecteur : un Adapter IN.** `adapter/in/event/CustomerNotificationListener.java`, une méthode par
+événement :
 
 ```java
 @Async
 @TransactionalEventListener
-public void notifyCustomer(ContractCancelledEvent event) {
-    LOGGER.info("Notification au client n°{} : votre contrat n°{} sur {} est annulé, {}.",
-            event.customerId(), event.contractId(), event.registrationNumber(), EXPLANATIONS.get(event.reason()));
+public void confirmReservation(ContractConfirmedEvent event) {
+    LOGGER.info("Notification au client n°{} : votre réservation n°{} sur {} du {} au {} est confirmée.", ...);
+}
+
+@Async
+@TransactionalEventListener
+public void remindLateReturn(ContractLateEvent event) {
+    LOGGER.info("Notification au client n°{} : le véhicule {} du contrat n°{} devait être rendu le {}.", ...);
+}
+
+@Async
+@TransactionalEventListener
+public void notifyCancellation(ContractCancelledEvent event) {
+    LOGGER.info("Notification au client n°{} : votre contrat n°{} sur {} est annulé, {}.", ...);
 }
 ```
+
+**Comment Spring sait quelle méthode appeler ?** Par le **type du paramètre** : un `ContractLateEvent`
+publié n'appelle que `remindLateReturn`. C'est l'équivalent, dans le cours, d'une file par type
+d'événement (slide 21).
 
 Les deux annotations font tout le travail :
 
@@ -2097,22 +2178,40 @@ Les deux annotations font tout le travail :
 
 ### 12.4 Ce que l'on voit
 
-Déclarer la Clio en panne, puis regarder la console. Entre crochets, le nom du **fil d'exécution** qui
-écrit la ligne :
+Réserver, déclarer la Clio en panne, puis avancer l'horloge de six jours et lancer le planificateur. Voici
+la console (extrait réel, port 8099). Entre crochets, le nom du **fil d'exécution** qui écrit la ligne :
 
 ```
-[nio-8081-exec-3] Requête reçue : PATCH /api/v1/vehicles/AA-111-AA
-[nio-8081-exec-3] Enregistrement en base : contrat n°5 (CANCELLED)
-[nio-8081-exec-3] Événement publié : contrat n°5 annulé (VEHICLE_BROKEN_DOWN)
-[         task-5] Notification au client n°1 : votre contrat n°5 sur AA-111-AA est annulé, le véhicule est en panne.
-[nio-8081-exec-3] Réponse envoyée : 200 (3 ms)
+[nio-8099-exec-1] Requête reçue : POST /api/v1/contracts
+[nio-8099-exec-1] Enregistrement en base : contrat n°8 (PENDING)
+[nio-8099-exec-1] Événement publié : ContractConfirmedEvent pour le contrat n°8
+[task-1] Notification au client n°2 : votre réservation n°8 sur EE-555-EE du 2027-01-04 au 2027-01-09 est confirmée.
+[nio-8099-exec-1] Réponse envoyée : 201 (646 ms)
+
+[nio-8099-exec-2] Requête reçue : PATCH /api/v1/vehicles/AA-111-AA
+[nio-8099-exec-2] Enregistrement en base : contrat n°5 (CANCELLED)
+[nio-8099-exec-2] Événement publié : ContractCancelledEvent pour le contrat n°5
+[nio-8099-exec-2] Enregistrement en base : véhicule AA-111-AA (BROKEN_DOWN)
+[task-2] Notification au client n°1 : votre contrat n°5 sur AA-111-AA est annulé, le véhicule est en panne.
+[nio-8099-exec-2] Réponse envoyée : 200 (31 ms)
+
+[nio-8099-exec-6] Requête reçue : POST /api/v1/demo/scheduler/run
+[nio-8099-exec-6] Enregistrement en base : contrat n°2 (LATE)
+[nio-8099-exec-6] Événement publié : ContractLateEvent pour le contrat n°2
+[nio-8099-exec-6] Enregistrement en base : contrat n°4 (CANCELLED)
+[nio-8099-exec-6] Événement publié : ContractCancelledEvent pour le contrat n°4
+[task-3] Notification au client n°2 : le véhicule BB-222-BB du contrat n°2 devait être rendu le 2026-12-20.
+[task-4] Notification au client n°4 : votre contrat n°4 sur CC-333-CC est annulé, le véhicule n'a pas été rendu à temps.
+[nio-8099-exec-6] Réponse envoyée : 200 (22 ms)
 ```
 
 **La preuve de l'asynchrone, c'est le nom du fil**, pas l'ordre des lignes : la requête est traitée par
-`nio-8081-exec-3`, un fil de Tomcat ; la notification par `task-5`, un fil réservé aux tâches `@Async`.
+`nio-8099-exec-…`, un fil de Tomcat ; la notification par `task-…`, un fil réservé aux tâches `@Async`.
 Les deux avancent en parallèle : selon la charge, la notification s'écrit avant ou après la réponse.
 
-La même chose se voit avec la démo de l'horloge : le contrat de David est annulé, et David est prévenu.
+On voit aussi que **la notification attend la fin de la transaction** : pour la panne, le véhicule est
+enregistré *après* la publication, mais la notification n'arrive qu'une fois tout validé
+(`@TransactionalEventListener`).
 
 ### 12.5 Simple, et ce qu'il faudrait pour aller plus loin
 
@@ -2122,7 +2221,7 @@ Nous avons gardé la version la plus simple qui respecte le cours :
 |---|---|---|
 | Une **file interne** à l'application (Spring) | Une file **externe** (RabbitMQ, Kafka), lue par d'autres applications (slide 20) | Seulement l'Adapter OUT |
 | Une notification **écrite dans les logs** | Un vrai e-mail (`JavaMailSender`) | Seulement l'Adapter IN |
-| Un seul type d'événement, donc une seule file | Une file par type d'événement (slide 21) | Un record et un lecteur de plus |
+| Trois types d'événement, triés par Spring selon leur type | Une file par type d'événement (slide 21) | Seulement l'Adapter OUT |
 | Pas de file de rejet : un échec est perdu | Une file de rejet, pour rejouer les événements en erreur (slide 22) | Une configuration de la file externe |
 
 Dans tous les cas, **le domaine ne change pas** : c'est l'intérêt d'avoir mis la publication derrière un
@@ -2137,12 +2236,15 @@ chez nous, il est appliqué à l'intérieur d'une seule.
 ### 12.7 Comment le tester
 
 - **Test unitaire**, sans Spring : un faux écrivain, `RecordingEventPublisher`, garde les événements dans
-  une liste. Le test vérifie que chaque annulation publie le bon événement, avec la bonne raison
-  (`announcesEachCancellationWithItsReason`).
-- **Test d'intégration** : après une panne, le test attend que la notification apparaisse dans la console
-  (`notifiesTheCustomerAfterABreakdownCancelledTheirContract`). Il attend, car le lecteur est asynchrone.
+  une liste. Les tests vérifient que chaque décision publie le bon événement, avec les bonnes données :
+  `confirmsEachNewReservation`, `remindsTheCustomerOnlyOnceTheContractIsLate` (pas de rappel le dernier
+  jour, un rappel le lendemain) et `announcesEachCancellationWithItsReason`.
+- **Tests d'intégration** : le test attend que la notification apparaisse dans la console, après une
+  réservation (`confirmsANewReservationToTheCustomer`), un retard (`remindsTheCustomerWhoseVehicleIsLate`)
+  et une panne (`notifiesTheCustomerAfterABreakdownCancelledTheirContract`). Il attend, car le lecteur est
+  asynchrone.
 
-Voir DECISIONS.md, ADR-026.
+Voir DECISIONS.md, ADR-026 et ADR-027.
 
 ---
 
@@ -2161,14 +2263,14 @@ Chaque ligne renvoie à la section qui l'explique en détail, et à la décision
 | **`PATCH` pour changer un état** | Règle 2 du cours : le verbe dit l'opération | `PATCH /contracts/4` avec `{"state": "CANCELLED"}`, limité par `ContractStateRequest` | Section 11.4 |
 | **Des liens dans chaque réponse** | Règle 4 : le client suit les liens au lieu de fabriquer les adresses | Les mappers REST ajoutent `links`, construits avec `ApiPaths` | Section 11.4 |
 | **Un jeton d'authentification** | Règle 5 : sans lui, n'importe qui pourrait annuler un contrat | `ApiTokenFilter` vérifie `Authorization: Bearer …`, sinon 401 | Sections 9.5 et 11.4 |
-| **L'événementiel pour prévenir** | Prévenir le client sans mêler l'envoi au métier ni faire attendre la réponse | Port OUT `ContractEventPublisher`, lecteur `@Async @TransactionalEventListener` | Section 12, ADR-026 |
+| **L'événementiel pour prévenir** | Prévenir le client (réservation, retard, annulation) sans mêler l'envoi au métier ni faire attendre la réponse | Trois records `ContractEvent`, Port OUT `ContractEventPublisher`, lecteur `@Async @TransactionalEventListener` | Section 12, ADR-026 |
 | **Validation à deux niveaux** | La forme se vérifie à l'entrée, le fond dans le métier | `@Valid` et `@NotBlank` sur les DTO (400) ; exceptions du domaine (409) | Section 5, ADR-005 |
 | **Les erreurs traduites en un seul endroit** | Le domaine ne connaît pas HTTP | `RestExceptionHandler` transforme chaque exception en code HTTP | Section 11.4, ADR-016 |
 | **La transaction dans l'Adapter IN** | Une panne modifie plusieurs objets : tout ou rien | `@Transactional` sur les contrôleurs et le planificateur (Proxy) | Section 9.6, ADR-019 |
 | **Une horloge injectée** | Tester et montrer le temps qui passe sans attendre | `Clock` dans `ContractService` (Strategy), choisie par profil (Factory) | Section 9.4, ADR-018 |
 | **Un planificateur** | Les retards et les démarrages arrivent sans que personne n'agisse | `ContractScheduler`, `@Scheduled` chaque nuit à 0 h 05 | Section 5, ADR-013 |
 | **Des filtres pour les logs et le jeton** | Un besoin commun à toutes les requêtes s'écrit une fois | `RequestLoggingFilter`, `ApiTokenFilter` (Template Method, Chain of Responsibility) | Section 9.5, ADR-022 |
-| **Des records pour les DTO et les valeurs** | Des données qui ne changent pas | `ContractRequest`, `Period`, `ContractCancelledEvent` | Section 5 |
+| **Des records pour les DTO et les valeurs** | Des données qui ne changent pas | `ContractRequest`, `Period`, les trois événements | Section 5 |
 | **Des classes pour `Contract` et `Vehicle`** | Leur état change, mais seulement par des transitions contrôlées | Un seul champ modifiable, aucun setter, des méthodes `cancel`, `start`… | Section 9.9, ADR-023 |
 | **Une base H2 en mémoire** | Rien à installer, données identiques à chaque démarrage | H2 et `data.sql` ; le métier l'ignore grâce au Port OUT | ADR-014 |
 | **Un profil de démonstration** | Montrer les règles au jury sans polluer la production | `@Profile("demo")` : `DemoClock`, `DemoController`, absents en production | ADR-018 |

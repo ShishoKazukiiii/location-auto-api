@@ -18,8 +18,9 @@ applique les règles du métier :
 - quand un véhicule tombe en panne, ses locations à venir sont annulées ;
 - chaque nuit, les locations du jour démarrent, et celles dont le véhicule n'est pas rendu à temps
   passent en retard.
-- quand un contrat est annulé, le client est prévenu : le métier publie un **événement**, qu'un lecteur
-  traite à part, sans faire attendre la réponse.
+- le client est prévenu quand sa réservation est confirmée, quand son véhicule est en retard et quand son
+  contrat est annulé : le métier publie un **événement**, qu'un lecteur traite à part, sans faire attendre
+  la réponse.
 
 Un contrat passe par ces états :
 
@@ -124,8 +125,8 @@ standard *Problem Details* (RFC 9457).
 ./mvnw test
 ```
 
-46 tests : 28 tests unitaires des règles (sans Spring, en une fraction de seconde), 3 tests
-d'architecture, qui vérifient que le domaine ne dépend d'aucune technologie, et 15 tests d'intégration,
+50 tests : 30 tests unitaires des règles (sans Spring, en une fraction de seconde), 3 tests
+d'architecture, qui vérifient que le domaine ne dépend d'aucune technologie, et 17 tests d'intégration,
 qui envoient de vraies requêtes HTTP.
 
 ## Pour en savoir plus

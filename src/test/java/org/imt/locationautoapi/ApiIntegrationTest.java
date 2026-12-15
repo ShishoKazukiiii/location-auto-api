@@ -184,8 +184,28 @@ class ApiIntegrationTest {
     void notifiesTheCustomerAfterABreakdownCancelledTheirContract(CapturedOutput output) throws Exception {
         change("/vehicles/AA-111-AA", "BROKEN_DOWN").andExpect(status().isOk());
 
-        assertTrue(output.getOut().contains("Événement publié : contrat n°5 annulé (VEHICLE_BROKEN_DOWN)"));
+        assertTrue(output.getOut().contains("Événement publié : ContractCancelledEvent pour le contrat n°5"));
         assertTrue(waitFor(output, "Notification au client n°1 : votre contrat n°5 sur AA-111-AA est annulé"));
+    }
+
+    @Test
+    void confirmsANewReservationToTheCustomer(CapturedOutput output) throws Exception {
+        LocalDate start = LocalDate.now().plusDays(20);
+
+        createContract(2, "EE-555-EE", start.toString(), start.plusDays(5).toString())
+                .andExpect(status().isCreated());
+
+        assertTrue(waitFor(output, "Notification au client n°2 : votre réservation n°8 sur EE-555-EE du "
+                + start + " au " + start.plusDays(5) + " est confirmée."));
+    }
+
+    @Test
+    void remindsTheCustomerWhoseVehicleIsLate(CapturedOutput output) throws Exception {
+        send("/demo/clock/advance", "{\"days\": 6}").andExpect(status().isOk());
+        send("/demo/scheduler/run", "").andExpect(jsonPath("$.late", contains(2)));
+
+        assertTrue(waitFor(output, "Notification au client n°2 : le véhicule BB-222-BB du contrat n°2 devait être rendu le "
+                + LocalDate.now().plusDays(5) + "."));
     }
 
     private static boolean waitFor(CapturedOutput output, String text) throws InterruptedException {

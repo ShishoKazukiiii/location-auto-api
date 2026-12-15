@@ -1,6 +1,7 @@
 package org.imt.locationautoapi.domain.event;
 
-public record ContractCancelledEvent(Long contractId, Long customerId, String registrationNumber, Reason reason) {
+public record ContractCancelledEvent(Long contractId, Long customerId, String registrationNumber, Reason reason)
+        implements ContractEvent {
 
     public enum Reason {
         CUSTOMER_REQUEST,

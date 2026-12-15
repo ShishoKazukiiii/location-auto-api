@@ -1,6 +1,6 @@
 package org.imt.locationautoapi.domain.service;
 
-import org.imt.locationautoapi.domain.event.ContractCancelledEvent;
+import org.imt.locationautoapi.domain.event.ContractEvent;
 import org.imt.locationautoapi.domain.port.out.ContractEventPublisher;
 
 import java.util.ArrayList;
@@ -8,14 +8,14 @@ import java.util.List;
 
 class RecordingEventPublisher implements ContractEventPublisher {
 
-    private final List<ContractCancelledEvent> events = new ArrayList<>();
+    private final List<ContractEvent> events = new ArrayList<>();
 
     @Override
-    public void publish(ContractCancelledEvent event) {
+    public void publish(ContractEvent event) {
         events.add(event);
     }
 
-    List<ContractCancelledEvent> events() {
-        return List.copyOf(events);
+    <T extends ContractEvent> List<T> events(Class<T> type) {
+        return events.stream().filter(type::isInstance).map(type::cast).toList();
     }
 }

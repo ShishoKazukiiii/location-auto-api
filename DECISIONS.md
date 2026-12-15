@@ -42,7 +42,8 @@ Références utilisées :
 | [ADR-023](#adr-023--les-design-patterns-retenus-et-ceux-écartés) | Les design patterns retenus, et ceux écartés | Acceptée |
 | [ADR-024](#adr-024--stratégie-de-test--un-métier-testé-seul-avec-des-faux-écrits-à-la-main) | Stratégie de test : un métier testé seul, avec des faux écrits à la main | Acceptée |
 | [ADR-025](#adr-025--une-api-restful--les-cinq-règles-du-cours) | Une API RESTful : les cinq règles du cours | Acceptée |
-| [ADR-026](#adr-026--un-événement-pour-prévenir-le-client-dune-annulation) | Un événement pour prévenir le client d'une annulation | Acceptée |
+| [ADR-026](#adr-026--un-événement-pour-prévenir-le-client-dune-annulation) | Un événement pour prévenir le client d'une annulation | Acceptée, étendue par ADR-027 |
+| [ADR-027](#adr-027--deux-événements-de-plus--réservation-confirmée-et-retard) | Deux événements de plus : réservation confirmée et retard | Acceptée |
 
 ---
 
@@ -898,7 +899,8 @@ redeviendra intéressant.
 **Révision (2026-12-15).** Deux patterns s'ajoutent, sans rien retirer :
 - **Chain of Responsibility** compte désormais deux maillons écrits par nous : `RequestLoggingFilter`, puis
   `ApiTokenFilter`, qui peut arrêter la chaîne (ADR-025) ;
-- **Observer** est retenu pour **prévenir** le client d'une annulation, par un événement (ADR-026). Il reste
+- **Observer** est retenu pour **prévenir** le client d'une annulation, par un événement (ADR-026), puis
+  aussi d'une réservation confirmée et d'un retard (ADR-027). Il reste
   écarté pour **décider** l'annulation lors d'une panne, qui doit se faire dans la même transaction.
 
 ---
@@ -1038,3 +1040,46 @@ lecteur le traite de façon asynchrone. Le groupe veut l'utiliser, simplement.
 - La notification est écrite dans la console : elle se voit pendant la démonstration.
 - Les tests unitaires utilisent un faux écrivain, `RecordingEventPublisher`, qui garde les événements dans
   une liste.
+
+---
+
+## ADR-027 — Deux événements de plus : réservation confirmée et retard
+*Date : 2026-12-15*
+
+**Contexte.** ADR-026 ne prévient le client que d'une annulation. Deux autres moments le concernent : la
+création de sa réservation, et le passage de son contrat en retard, décidé la nuit par le planificateur,
+sans qu'il agisse. Le groupe veut que l'événementiel couvre ces cas, en restant simple.
+
+**Décision.**
+- Deux records de plus dans `domain/event` : `ContractConfirmedEvent` (avec les dates de la réservation)
+  et `ContractLateEvent` (avec la date de fin dépassée).
+- Les trois événements implémentent une interface scellée, `ContractEvent` (`sealed … permits`), qui
+  donne l'identifiant du contrat, du client et l'immatriculation.
+- Le Port OUT devient `publish(ContractEvent event)` : un seul port pour tous les événements.
+- `ContractService` publie `ContractConfirmedEvent` dans `create` et `ContractLateEvent` dans
+  `checkLateContracts`, juste après l'enregistrement.
+- `CustomerNotificationListener` a une méthode par type d'événement : `confirmReservation`,
+  `remindLateReturn`, `notifyCancellation`. Spring choisit la méthode selon le type publié.
+- Le log de l'écrivain devient générique : « Événement publié : `<type>` pour le contrat n°… ».
+
+**Justification.**
+- Le retard est le cas le plus utile : comme l'annulation, il change l'état du contrat sans action du
+  client.
+- Un type par événement : chaque lecteur reçoit exactement ses données, et le tri par type joue le rôle
+  d'une file par type d'événement ([Cours] slide 21).
+- `sealed` : la liste des événements est fermée et visible en un coup d'œil.
+- Un seul port : ajouter un événement n'ajoute pas de méthode au port, ni à l'écrivain.
+
+**Alternatives écartées.**
+- **Un seul record avec un champ « type »** : des champs vides selon le type (pas de raison pour une
+  confirmation, pas de dates pour une annulation).
+- **Une méthode par événement dans le port** : l'écrivain grossirait à chaque nouvel événement.
+- **Un événement au démarrage d'un contrat** : le client vient chercher le véhicule, il est déjà au
+  courant.
+
+**Conséquences.**
+- `SpringContractEventPublisher` n'a pas changé de rôle, seulement de type de paramètre.
+- `RecordingEventPublisher` garde tous les événements et les filtre par type
+  (`events(ContractLateEvent.class)`).
+- Deux tests unitaires et deux tests d'intégration de plus : 50 tests (30 unitaires, 3 d'architecture,
+  17 d'intégration).

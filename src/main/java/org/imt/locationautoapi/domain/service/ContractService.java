@@ -1,6 +1,8 @@
 package org.imt.locationautoapi.domain.service;
 
 import org.imt.locationautoapi.domain.event.ContractCancelledEvent;
+import org.imt.locationautoapi.domain.event.ContractConfirmedEvent;
+import org.imt.locationautoapi.domain.event.ContractLateEvent;
 import org.imt.locationautoapi.domain.exception.ContractNotFoundException;
 import org.imt.locationautoapi.domain.exception.CustomerNotFoundException;
 import org.imt.locationautoapi.domain.exception.InvalidPeriodException;
@@ -64,7 +66,10 @@ public class ContractService implements CreateContractUseCase, FindContractUseCa
         if (alreadyRented) {
             throw VehicleUnavailableException.alreadyRented(registrationNumber);
         }
-        return contractRepository.save(new Contract(customerId, registrationNumber, period));
+        Contract saved = contractRepository.save(new Contract(customerId, registrationNumber, period));
+        eventPublisher.publish(new ContractConfirmedEvent(saved.getId(), customerId, registrationNumber,
+                period.startDate(), period.endDate()));
+        return saved;
     }
 
     @Override
@@ -117,7 +122,10 @@ public class ContractService implements CreateContractUseCase, FindContractUseCa
         for (Contract contract : contractRepository.findByState(ContractState.IN_PROGRESS)) {
             if (contract.isOverdueOn(today)) {
                 contract.markLate();
-                lateContracts.add(contractRepository.save(contract));
+                Contract saved = contractRepository.save(contract);
+                eventPublisher.publish(new ContractLateEvent(saved.getId(), saved.getCustomerId(),
+                        saved.getRegistrationNumber(), saved.getPeriod().endDate()));
+                lateContracts.add(saved);
             }
         }
         return lateContracts;

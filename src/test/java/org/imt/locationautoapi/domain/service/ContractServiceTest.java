@@ -1,6 +1,8 @@
 package org.imt.locationautoapi.domain.service;
 
 import org.imt.locationautoapi.domain.event.ContractCancelledEvent;
+import org.imt.locationautoapi.domain.event.ContractConfirmedEvent;
+import org.imt.locationautoapi.domain.event.ContractLateEvent;
 import org.imt.locationautoapi.domain.exception.CustomerNotFoundException;
 import org.imt.locationautoapi.domain.exception.InvalidPeriodException;
 import org.imt.locationautoapi.domain.exception.InvalidStateTransitionException;
@@ -140,7 +142,27 @@ class ContractServiceTest {
                 new ContractCancelledEvent(cancelledByAlice.getId(), ALICE, CLIO,
                         ContractCancelledEvent.Reason.CUSTOMER_REQUEST),
                 new ContractCancelledEvent(next.getId(), ALICE, CLIO,
-                        ContractCancelledEvent.Reason.VEHICLE_NOT_RETURNED)), events.events());
+                        ContractCancelledEvent.Reason.VEHICLE_NOT_RETURNED)), events.events(ContractCancelledEvent.class));
+    }
+
+    @Test
+    void confirmsEachNewReservation() {
+        Contract contract = service.create(ALICE, CLIO, period(5, 8));
+
+        assertEquals(List.of(new ContractConfirmedEvent(contract.getId(), ALICE, CLIO,
+                TODAY.plusDays(5), TODAY.plusDays(8))), events.events(ContractConfirmedEvent.class));
+    }
+
+    @Test
+    void remindsTheCustomerOnlyOnceTheContractIsLate() {
+        Contract contract = saveContract(period(-5, 0), ContractState.IN_PROGRESS);
+
+        service.checkLateContracts();
+        assertTrue(events.events(ContractLateEvent.class).isEmpty());
+
+        serviceOn(TODAY.plusDays(1)).checkLateContracts();
+        assertEquals(List.of(new ContractLateEvent(contract.getId(), ALICE, CLIO, TODAY)),
+                events.events(ContractLateEvent.class));
     }
 
     @Test
