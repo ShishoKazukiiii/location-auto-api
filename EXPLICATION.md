@@ -9,7 +9,9 @@ Il explique chaque notion en général, puis comment elle est appliquée dans ce
 | [5](#5-dans-notre-projet) à [8](#8-questions-fréquentes) | Son application chez nous, les erreurs à éviter, les avantages et les coûts, les questions fréquentes |
 | [9](#9-les-design-patterns-dans-notre-projet) | Les design patterns : ceux que nous utilisons, et ceux que nous avons écartés |
 | [10](#10-les-tests--pourquoi-et-comment) | Les tests : pourquoi et comment |
-| [11](#11-rest--pourquoi-et-comment) | REST : pourquoi et comment |
+| [11](#11-rest-et-restful--pourquoi-et-comment) | REST et RESTful : pourquoi et comment |
+| [12](#12-lévénementiel--pourquoi-et-comment) | L'événementiel : pourquoi et comment |
+| [13](#13-tous-nos-choix-en-un-coup-dœil--pourquoi-et-comment) | Tous nos choix, en un coup d'œil : pourquoi et comment |
 
 Les choix détaillés et leurs justifications sont dans [DECISIONS.md](DECISIONS.md).
 
@@ -329,6 +331,8 @@ org.imt.locationautoapi
 │   │   ├── Vehicle, Contract          (classes : leur état change)
 │   │   ├── Customer, Period           (records : ils ne changent pas)
 │   │   └── VehicleState, ContractState (enums)
+│   ├── event
+│   │   └── ContractCancelledEvent      (record : un fait du métier)
 │   ├── exception
 │   │   ├── DomainException, NotFoundException (parents communs)
 │   │   ├── InvalidPeriodException, InvalidStateTransitionException
@@ -342,22 +346,28 @@ org.imt.locationautoapi
 │   │   │   └── CreateContractUseCase, CancelContractUseCase, ReturnVehicleUseCase,
 │   │   │       FindContractUseCase, StartDueContractsUseCase, CheckLateContractsUseCase
 │   │   └── out                         (interfaces)
-│   │       └── CustomerRepository, VehicleRepository, ContractRepository
+│   │       └── CustomerRepository, VehicleRepository, ContractRepository,
+│   │           ContractEventPublisher
 │   └── service
 │       └── CustomerService, VehicleService, ContractService
 ├── adapter
 │   ├── in
+│   │   ├── event
+│   │   │   └── CustomerNotificationListener, AsyncConfiguration
 │   │   ├── rest
-│   │   │   ├── CustomerController, VehicleController, ContractController
-│   │   │   ├── RestExceptionHandler, CorsConfiguration, RequestLoggingFilter
+│   │   │   ├── CustomerController, VehicleController, ContractController, ApiPaths
+│   │   │   ├── RestExceptionHandler, CorsConfiguration, RequestLoggingFilter, ApiTokenFilter
 │   │   │   ├── dto
-│   │   │   │   └── CustomerRequest/Response, VehicleRequest/Response, ContractRequest/Response
+│   │   │   │   ├── CustomerRequest/Response, VehicleRequest/Response, ContractRequest/Response
+│   │   │   │   └── ContractStateRequest, VehicleStateRequest
 │   │   │   └── mapper
 │   │   │       └── CustomerRestMapper, VehicleRestMapper, ContractRestMapper,
 │   │   │           RegistrationNumberFormat
 │   │   └── scheduler
 │   │       └── ContractScheduler, SchedulingConfiguration
 │   └── out
+│       ├── event
+│       │   └── SpringContractEventPublisher
 │       └── persistence
 │           ├── CustomerPersistenceAdapter, VehiclePersistenceAdapter, ContractPersistenceAdapter
 │           ├── entity
@@ -377,14 +387,17 @@ org.imt.locationautoapi
 | Package | Contient | A le droit d'importer |
 |---|---|---|
 | `domain.model` | Les objets métier : `Customer`, `Vehicle`, `Contract`, leurs états (`VehicleState`, `ContractState`) et l'objet-valeur `Period` (une date de début et une date de fin, capable par exemple de dire si elle chevauche une autre période). Ils portent les données **et** les règles : on ne peut pas les créer ni les modifier dans un état invalide (ex. un véhicule en panne ne peut pas être loué). | `domain` et Java standard uniquement |
+| `domain.event` | Les événements du métier : `ContractCancelledEvent`, publié à chaque annulation (section 12). | `domain` et Java standard uniquement |
 | `domain.exception` | Les exceptions métier, levées quand une règle est violée. `DomainException` est leur parent commun. Ce sont des exceptions Java pures : c'est l'Adapter IN qui les traduit en codes HTTP (409, 404…), le domaine ne connaît pas HTTP. | `domain` et Java standard uniquement |
 | `domain.port.in` | Les **Ports IN** : une interface par cas d'utilisation (ex. `CreateContractUseCase` pour louer un véhicule, `DeclareVehicleBrokenDownUseCase` pour déclarer une panne). | `domain` et Java standard uniquement |
 | `domain.port.out` | Les **Ports OUT** : les interfaces des besoins du domaine (ex. `VehicleRepository`), écrites avec ses propres objets. | `domain` et Java standard uniquement |
 | `domain.service` | Les implémentations des Ports IN, une par notion (`CustomerService`, `VehicleService`, `ContractService`). Elles orchestrent un cas d'utilisation : charger via les Ports OUT, appliquer les règles du modèle, sauvegarder. **Pas de `@Service`** : elles reçoivent leurs Ports OUT par le constructeur. | `domain` et Java standard uniquement |
-| `adapter.in.rest` | L'API HTTP/JSON : les contrôleurs (`@RestController`) et `RestExceptionHandler`, qui traduit les exceptions métier en codes HTTP. | `domain.port.in`, `domain.model`, `domain.exception`, Spring Web |
+| `adapter.in.event` | Le lecteur d'événements : `CustomerNotificationListener` prévient le client, de façon asynchrone. | `domain.event`, Spring |
+| `adapter.in.rest` | L'API HTTP/JSON : les contrôleurs (`@RestController`), `RestExceptionHandler`, qui traduit les exceptions métier en codes HTTP, et les filtres (`RequestLoggingFilter`, `ApiTokenFilter`). | `domain.port.in`, `domain.model`, `domain.exception`, Spring Web |
 | `adapter.in.rest.dto` | Les objets JSON échangés avec les clients de l'API : `XxxRequest` (ce qu'on reçoit, validé avec Bean Validation) et `XxxResponse` (ce qu'on renvoie). Ils permettent de faire évoluer l'API sans toucher au domaine, et inversement. | Bean Validation |
 | `adapter.in.rest.mapper` | Les conversions DTO ↔ objets du domaine. | `adapter.in.rest.dto`, `domain.model` |
 | `adapter.in.scheduler` | `ContractScheduler` : des traitements déclenchés automatiquement chaque nuit (« le temps qui passe »). Il détecte les contrats en retard (`CheckLateContractsUseCase`), puis démarre ceux dont la date de début est arrivée (`StartDueContractsUseCase`). C'est un deuxième Adapter IN : il appelle des Ports IN, exactement comme un contrôleur. | `domain.port.in`, `domain.model`, Spring (planification) |
+| `adapter.out.event` | L'écrivain d'événements : `SpringContractEventPublisher` implémente le Port OUT `ContractEventPublisher`. | `domain.port.out`, `domain.event`, Spring |
 | `adapter.out.persistence` | Les classes `XxxPersistenceAdapter`, qui **implémentent les Ports OUT**. Changer de base de données ne touche que ce package. | `domain.port.out`, `domain.model`, ses sous-packages |
 | `adapter.out.persistence.entity` | Les entités JPA (`@Entity`) : la forme des données **en base**, distincte des objets du domaine. | JPA (Jakarta Persistence), les états de `domain.model` |
 | `adapter.out.persistence.repository` | Les interfaces Spring Data (`XxxJpaRepository`), dont Spring génère l'implémentation. | `entity`, les états de `domain.model`, Spring Data JPA |
@@ -1140,8 +1153,11 @@ Voir DECISIONS.md, ADR-014.
 
 ## 9. Les design patterns dans notre projet
 
+### 9.1 Ce qu'est un design pattern, et notre démarche
+
 Le cours (slides 49 à 68) définit un design pattern comme une façon **connue, testée et approuvée** de
-résoudre un problème qui revient souvent. Le livre du « Gang of Four » (1994 ; le cours indique 1999) les range en trois familles :
+résoudre un problème qui revient souvent. Le livre du « Gang of Four » (1994 ; le cours indique 1999) les
+range en trois familles :
 
 | Famille | Ce qu'elle règle | Exemples du cours |
 |---|---|---|
@@ -1149,18 +1165,93 @@ résoudre un problème qui revient souvent. Le livre du « Gang of Four » (1994
 | **Structure** | Comment assembler les classes | Adapter, Decorator, Composite, Facade, Proxy |
 | **Comportement** | Comment les objets communiquent | Chain of Responsibility, Memento, Strategy, Template Method, State, Observer |
 
-**La bonne démarche** : partir d'un problème et chercher le pattern qui le résout. La mauvaise : partir du
-catalogue et placer le plus de patterns possible. Un pattern sans problème ajoute des classes pour rien.
+**Notre démarche** : partir d'un problème réel du projet, puis chercher le pattern qui le résout. Jamais
+l'inverse : un pattern placé sans problème ajoute des classes pour rien, et le jury le voit tout de suite.
 
-### 9.1 Adapter (structure)
+Chaque pattern ci-dessous est présenté de la même façon :
 
-**Le problème.** Spring Data nous fournit `ContractJpaRepository`, qui sait lire et écrire dans la base.
-Mais il ne connaît pas notre interface `ContractRepository`, et il manipule des `ContractEntity`, pas des
-`Contract`.
+1. **Le problème** : ce qui nous gênait, dans notre projet ;
+2. **Le pattern** : ce que dit le cours ;
+3. **Comment, dans notre code** : le vrai code, et le fichier où le trouver ;
+4. **Ce que ça apporte**, et ce qui se passerait sans lui.
 
-**La solution.** Une classe qui implémente **notre** interface et **délègue** à la bibliothèque, en
-traduisant au passage. C'est exactement la définition du cours (slide 60) : « rendre compatible un objet
-avec une interface qu'il n'implémente pas lui-même ».
+### 9.2 La cohérence : chaque pattern a sa place dans l'hexagone
+
+Nos patterns ne sont pas une collection. Ils ont tous **le même but que l'architecture** : garder le
+métier au centre, indépendant de la technique, et rendre chaque morceau technique **remplaçable**. Chacun
+se trouve à un endroit précis de l'hexagone :
+
+```mermaid
+flowchart LR
+    subgraph IN["Entrée (Adapter IN)"]
+        F["Filtres HTTP<br/>Template Method<br/>Chain of Responsibility"]
+        C["Contrôleurs<br/>Proxy (@Transactional)"]
+    end
+    subgraph D["Domaine"]
+        S["ContractService<br/>Strategy (Clock)"]
+    end
+    subgraph OUT["Sortie (Adapter OUT)"]
+        A["ContractPersistenceAdapter<br/>Adapter"]
+    end
+    subgraph APP["Application"]
+        CF["DomainConfiguration<br/>Factory, Singleton"]
+    end
+    O["Événements<br/>Observer"]
+    F --> C --> S --> A
+    CF -. fabrique et branche .-> S
+    S -. publie .-> O
+```
+
+| Où | Pattern | Le fil conducteur |
+|---|---|---|
+| Frontière de sortie | **Adapter** | La base est branchée sur **notre** interface, et non l'inverse |
+| Frontière d'entrée | **Template Method**, **Chain of Responsibility** | La technique HTTP (logs, jeton) se règle **avant** le métier, sans toucher aux contrôleurs |
+| Autour des contrôleurs | **Proxy** | La transaction est ajoutée **autour** du code, sans l'écrire dedans |
+| Dans le domaine | **Strategy** | Le métier utilise une horloge sans savoir laquelle |
+| Au démarrage | **Factory**, **Singleton** | Un seul endroit choisit et crée les objets, puis les branche |
+| Entre le domaine et ses lecteurs | **Observer** | Le métier annonce un fait sans savoir qui l'écoute |
+
+**Le point commun** : tous reposent sur une **interface** ou une **classe abstraite** (`ContractRepository`,
+`Clock`, `OncePerRequestFilter`, `ContractEventPublisher`). C'est le même outil que l'hexagone : dépendre d'une abstraction, pas d'une
+implémentation. Les patterns appliquent, à l'échelle d'une classe, ce que l'architecture applique à
+l'échelle de l'application (slide 74 : la conception se pense « à tous les niveaux »).
+
+### 9.3 Adapter (structure) : brancher la base sur notre interface
+
+**Le problème.** Le métier a besoin d'enregistrer des contrats. Il a écrit ce dont il a besoin dans une
+interface, `ContractRepository` (le Port OUT). Spring Data, de son côté, nous fournit
+`ContractJpaRepository`, qui sait parler à la base. Mais les deux ne se comprennent pas :
+
+| | `ContractRepository` (notre port) | `ContractJpaRepository` (Spring Data) |
+|---|---|---|
+| Qui l'écrit | Le métier | La bibliothèque |
+| Ce qu'il manipule | `Contract`, l'objet métier | `ContractEntity`, la ligne de la table |
+| Ce qu'il connaît | Rien de technique | JPA, SQL |
+
+**Le pattern.** Le cours (slide 60) : « rendre compatible un objet avec une interface qu'il n'implémente pas
+lui-même ». Une classe implémente l'interface attendue et **délègue** à l'objet incompatible, en traduisant.
+
+**Comment, dans notre code.** `adapter/out/persistence/ContractPersistenceAdapter.java` :
+
+```java
+@Component
+public class ContractPersistenceAdapter implements ContractRepository {
+
+    private final ContractJpaRepository contractJpaRepository;
+    private final ContractPersistenceMapper mapper;
+
+    @Override
+    public Contract save(Contract contract) {
+        Contract saved = mapper.toDomain(contractJpaRepository.save(mapper.toEntity(contract)));
+        LOGGER.info("Enregistrement en base : contrat n°{} ({})", saved.getId(), saved.getState());
+        return saved;
+    }
+}
+```
+
+Ligne par ligne : `implements ContractRepository` dit « je parle la langue du métier » ;
+`mapper.toEntity(contract)` traduit l'objet métier en ligne de table ; `contractJpaRepository.save(...)`
+délègue l'écriture à Spring Data ; `mapper.toDomain(...)` retraduit le résultat pour le métier.
 
 ```mermaid
 classDiagram
@@ -1178,40 +1269,86 @@ classDiagram
     ContractPersistenceAdapter --> ContractJpaRepository : délègue
 ```
 
+**Ce que ça apporte.** Le métier ne voit jamais JPA. Changer de base (PostgreSQL, MongoDB, un fichier)
+revient à écrire un autre adapter, sans toucher à une ligne de `ContractService`. Et dans les tests, on
+branche un faux, `InMemoryContractRepository`, à la place.
+
+**Sans lui**, `ContractService` appellerait directement `ContractJpaRepository` : le métier dépendrait de la
+base, exactement ce que l'architecture en couches nous imposait et que nous voulions éviter. Ce n'est pas un
+hasard si l'on parle d'« Adapter OUT » : l'hexagone applique ce pattern à toutes ses frontières.
+
+### 9.4 Strategy (comportement) et Factory (création) : l'horloge
+
+**Le problème.** Trois règles du métier dépendent de la date du jour : pas de location qui commence dans
+le passé, le démarrage des contrats du jour, le passage en retard. Si le service appelait
+`LocalDate.now()`, la date serait celle de l'ordinateur, impossible à changer. Or il nous en faut trois :
+
+| Contexte | Ce qu'on veut | L'horloge |
+|---|---|---|
+| Production | L'heure réelle | `Clock.systemDefaultZone()` |
+| Démonstration | Avancer d'un jour devant le jury | `DemoClock`, écrite par nous |
+| Tests | Une date figée, pour des tests qui donnent toujours le même résultat | `Clock.fixed(...)` |
+
+#### Strategy : le service utilise une horloge sans savoir laquelle
+
+**Le pattern.** Le cours (slide 67) : des comportements **interchangeables**, derrière une même signature ;
+l'objet qui les utilise ne sait pas lequel il a reçu.
+
+**Comment, dans notre code.** `domain/service/ContractService.java` reçoit une `Clock` dans son
+constructeur, et ne l'utilise que par sa signature commune :
+
 ```java
-public Contract save(Contract contract) {
-    return mapper.toDomain(contractJpaRepository.save(mapper.toEntity(contract)));
+public ContractService(ContractRepository contractRepository, CustomerRepository customerRepository,
+                       VehicleRepository vehicleRepository, Clock clock) {
+    this.clock = clock;
+}
+
+public Contract create(Long customerId, String registrationNumber, Period period) {
+    LocalDate today = LocalDate.now(clock);
 }
 ```
 
-**Le lien avec l'hexagone.** Ce n'est pas un hasard si on parle d'« Adapter OUT » : l'architecture
-hexagonale applique ce pattern à toutes les frontières de l'application.
-
-### 9.2 Factory (création) et Strategy (comportement) : l'horloge
-
-**Le problème.** `ContractService` a besoin de la date du jour. Mais il en faut trois versions :
-
-| Contexte | Horloge | D'où elle vient |
-|---|---|---|
-| Production | L'heure réelle | `Clock.systemDefaultZone()`, créée par `DomainConfiguration` |
-| Démonstration | Une heure qu'on peut avancer | `DemoClock`, active avec le profil `demo` |
-| Tests | Une heure figée | `Clock.fixed(…)`, créée par le test |
-
-**Strategy** (slide 67) : le service reçoit une `Clock` et l'utilise sans savoir laquelle. Les trois
-versions sont **interchangeables** : on change le comportement sans toucher au service.
+`Clock` est une classe abstraite de Java. `LocalDate.now(clock)` demande la date **à l'horloge reçue**.
+Notre stratégie à nous, `demo/DemoClock.java`, hérite de `Clock` et ajoute un décalage :
 
 ```java
-LocalDate today = LocalDate.now(clock);
+@Component
+@Profile("demo")
+public class DemoClock extends Clock {
+
+    private final AtomicInteger daysAhead = new AtomicInteger();
+
+    public void advance(int days) {
+        daysAhead.addAndGet(days);
+    }
+
+    @Override
+    public Instant instant() {
+        return Instant.now().atZone(getZone()).plus(daysAhead.get(), ChronoUnit.DAYS).toInstant();
+    }
+}
 ```
 
-**Factory** (slide 55) : « produire un objet dépendant du contexte d'exécution », avec une signature
-commune. Ici, le contexte est le profil Spring, et la signature commune est la classe abstraite `Clock`.
+#### Factory : un seul endroit choisit et crée la bonne horloge
+
+**Le pattern.** Le cours (slide 55) : « produire un objet dépendant du contexte d'exécution », derrière une
+signature commune. Celui qui demande l'objet ne choisit pas sa classe.
+
+**Comment, dans notre code.** Le contexte, c'est le **profil** Spring. `application/DomainConfiguration.java`
+fabrique l'horloge système quand on n'est pas en démonstration ; en démonstration, c'est `DemoClock`
+(annotée `@Profile("demo")`) qui est créée. Les tests, eux, fabriquent leur `Clock.fixed` :
 
 ```java
 @Bean
 @Profile("!demo")
 Clock systemClock() {
     return Clock.systemDefaultZone();
+}
+
+@Bean
+ContractService contractService(ContractRepository contractRepository, CustomerRepository customerRepository,
+                                VehicleRepository vehicleRepository, Clock clock) {
+    return new ContractService(contractRepository, customerRepository, vehicleRepository, clock);
 }
 ```
 
@@ -1222,86 +1359,226 @@ classDiagram
         <<abstract>>
         instant()
     }
-    ContractService --> Clock : utilise
+    ContractService --> Clock : utilise (Strategy)
     Clock <|-- SystemClock : production
     Clock <|-- DemoClock : démonstration
     Clock <|-- FixedClock : tests
+    DomainConfiguration ..> Clock : choisit et crée (Factory)
 ```
 
 `SystemClock` et `FixedClock` sont les classes cachées derrière `Clock.systemDefaultZone()` et
-`Clock.fixed(…)`. Seule `DemoClock` est écrite par nous.
+`Clock.fixed(...)`. Seule `DemoClock` est écrite par nous.
 
-**Retenir la différence.** Factory **choisit et crée**, une fois, au démarrage. Strategy, c'est le service
-qui **utilise** l'objet reçu sans connaître sa classe.
+**Retenir la différence.** Factory **choisit et crée** l'horloge, une fois, au démarrage. Strategy, c'est le
+service qui **utilise** l'horloge reçue sans connaître sa classe. Les deux vont ensemble : Factory fournit
+la stratégie, Strategy l'utilise.
 
-### 9.3 Template Method et Chain of Responsibility (comportement) : le filtre de logs
+**Ce que ça apporte.** La démo « avancer l'horloge d'un jour » et les tests de retard
+(`serviceOn(TODAY.plusDays(1))`) fonctionnent **sans changer une ligne du métier**.
 
-**Le problème.** Écrire chaque requête reçue et chaque réponse dans les logs, sans modifier les trois
-contrôleurs.
+**Sans eux**, il faudrait attendre le lendemain pour voir un retard, et les tests dépendraient du jour où
+on les lance.
 
-**Template Method** (slide 68) : une classe abstraite fixe le déroulé, les sous-classes remplissent les
-étapes. Spring fournit `OncePerRequestFilter` : sa méthode `doFilter` (le déroulé) garantit qu'une requête
-n'est filtrée qu'une fois, puis appelle nos deux étapes, `shouldNotFilter` et `doFilterInternal`.
+### 9.5 Template Method et Chain of Responsibility (comportement) : les filtres HTTP
 
-**Chain of Responsibility** (slide 65) : chaque maillon traite la requête, puis la passe au suivant sans
-le connaître. C'est `chain.doFilter(request, response)`.
+**Le problème.** Deux besoins techniques concernent **toutes** les requêtes : écrire dans les logs ce qui
+entre et sort, et refuser une requête sans jeton d'authentification. Les écrire dans chaque méthode des
+trois contrôleurs serait répétitif, et on finirait par en oublier une.
+
+#### Template Method : Spring fixe le déroulé, nous écrivons une étape
+
+**Le pattern.** Le cours (slide 68) : une classe abstraite fixe le déroulé d'un algorithme ; les
+sous-classes ne remplissent que certaines étapes.
+
+**Comment, dans notre code.** Spring fournit la classe abstraite `OncePerRequestFilter`. Sa méthode
+`doFilter` est le déroulé : elle garantit qu'une requête n'est filtrée qu'une fois, puis appelle **nos**
+étapes, `shouldNotFilter` (faut-il filtrer ?) et `doFilterInternal` (le traitement).
+`adapter/in/rest/RequestLoggingFilter.java` :
 
 ```java
-protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain) {
-    LOGGER.info("Requête reçue : …");
-    chain.doFilter(request, response);
-    LOGGER.info("Réponse envoyée : …");
+@Component
+@Order(1)
+public class RequestLoggingFilter extends OncePerRequestFilter {
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        return !request.getRequestURI().startsWith("/api/") || "OPTIONS".equals(request.getMethod());
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        LOGGER.atLevel(level).log("Requête reçue : {} {}", request.getMethod(), request.getRequestURI());
+        try {
+            chain.doFilter(request, response);
+        } finally {
+            LOGGER.atLevel(level).log("Réponse envoyée : {} ({} ms)", response.getStatus(), duration);
+        }
+    }
 }
 ```
 
-```mermaid
-flowchart LR
-    R["Requête"] --> F1["Filtres de Spring"] --> F2["RequestLoggingFilter"] --> CT["ContractController"]
+#### Chain of Responsibility : chaque filtre passe la main au suivant, ou arrête la requête
+
+**Le pattern.** Le cours (slide 65) : une requête traverse une chaîne de maillons ; chacun la traite puis la
+passe au suivant **sans le connaître**, ou l'arrête.
+
+**Comment, dans notre code.** Nous avons **deux** maillons, dans l'ordre fixé par `@Order` : le filtre de
+logs, puis le filtre du jeton. `adapter/in/rest/ApiTokenFilter.java` montre les deux issues possibles d'un
+maillon :
+
+```java
+@Component
+@Order(2)
+public class ApiTokenFilter extends OncePerRequestFilter {
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        String header = request.getHeader(HttpHeaders.AUTHORIZATION);
+        if (header != null && MessageDigest.isEqual(header.getBytes(StandardCharsets.UTF_8), expectedHeader)) {
+            chain.doFilter(request, response);
+            return;
+        }
+        LOGGER.info("Refus avant le domaine : jeton absent ou invalide");
+        response.setStatus(HttpStatus.UNAUTHORIZED.value());
+    }
+}
 ```
 
-### 9.4 Proxy (structure) : la transaction
+- **Le jeton est bon** : `chain.doFilter(...)` passe la requête au maillon suivant, jusqu'au contrôleur.
+- **Le jeton manque** : le filtre répond 401 lui-même. La chaîne s'arrête : le contrôleur et le métier ne
+  sont jamais appelés.
 
-**Le problème.** Déclarer une panne modifie un véhicule et plusieurs contrats : tout doit réussir ou
-échouer ensemble (ADR-019).
+```mermaid
+flowchart LR
+    R["Requête"] --> L["RequestLoggingFilter<br/>@Order(1)"]
+    L --> T["ApiTokenFilter<br/>@Order(2)"]
+    T -- "jeton bon" --> D["DispatcherServlet<br/>puis le contrôleur"]
+    T -- "jeton absent" --> X["401, la chaîne s'arrête"]
+```
 
-**La solution.** `@Transactional` sur le contrôleur. Au démarrage, Spring ne donne pas le vrai contrôleur
-au reste de l'application, mais un **proxy** : un objet de même type, placé devant lui (slide 63). À chaque
-appel, le proxy ouvre la transaction, appelle le vrai contrôleur, puis valide ou annule.
+`MessageDigest.isEqual` compare les deux textes en un temps constant : un attaquant ne peut pas deviner le
+jeton caractère par caractère en mesurant le temps de réponse.
+
+**Ce que ça apporte.** Chaque besoin technique tient dans **une** classe, et les contrôleurs n'en savent
+rien. Ajouter un besoin (limiter le nombre de requêtes, par exemple) revient à ajouter un maillon.
+
+**Sans eux**, chaque méthode des contrôleurs devrait vérifier le jeton et écrire les logs elle-même.
+
+### 9.6 Proxy (structure) : la transaction
+
+**Le problème.** Déclarer une panne modifie un véhicule **et** annule plusieurs contrats. Si une écriture
+échoue au milieu, la base serait incohérente : un véhicule en panne avec des contrats encore en attente.
+Tout doit réussir ou échouer ensemble (ADR-019). Mais le domaine ne connaît pas Spring : il ne peut pas
+ouvrir de transaction lui-même.
+
+**Le pattern.** Le cours (slide 63) : un objet de même type, placé **devant** l'objet réel, qui contrôle
+l'accès et ajoute un comportement avant et après.
+
+**Comment, dans notre code.** Une seule annotation, sur les contrôleurs
+(`adapter/in/rest/ContractController.java`) :
+
+```java
+@RestController
+@RequestMapping(ApiPaths.CONTRACTS)
+@Transactional
+public class ContractController {
+}
+```
+
+Au démarrage, Spring ne donne pas le vrai contrôleur au reste de l'application, mais un **proxy** fabriqué
+à la volée. À chaque appel, le proxy ouvre la transaction, appelle le vrai contrôleur, puis valide, ou
+annule tout si une exception est levée.
 
 ```mermaid
 sequenceDiagram
     participant Sp as Spring MVC
     participant P as Proxy du contrôleur
-    participant C as ContractController
-    Sp->>P: create(request)
+    participant C as VehicleController
+    Sp->>P: changeState("AA-111-AA")
     P->>P: ouvrir la transaction
-    P->>C: create(request)
-    C-->>P: réponse
-    P->>P: valider, ou annuler si exception
+    P->>C: changeState("AA-111-AA")
+    C-->>P: véhicule en panne, contrats annulés
+    P->>P: valider, ou tout annuler si exception
     P-->>Sp: réponse
 ```
 
-### 9.5 Singleton (création) : les beans Spring
+**Ce que ça apporte.** La transaction est écrite une fois, autour du code, et le domaine reste du Java pur.
 
-Spring ne crée **qu'un seul** `ContractService` pour toute l'application, et le donne à tous ceux qui en
-ont besoin. C'est l'intention du Singleton (slide 53).
+### 9.7 Singleton (création) : un seul service pour toute l'application
 
-La différence avec le Singleton classique : pas de constructeur privé ni de méthode `getInstance()`. C'est
-Spring qui garantit l'unicité. Avantage : dans les tests, on crée autant de services que l'on veut avec un
-simple `new`, ce qu'un Singleton classique empêcherait.
+**Le problème.** Le contrôleur REST et le planificateur ont tous deux besoin de `ContractService`. Il ne
+faut pas en créer un par utilisation : il faut le **même**, partagé.
 
-### 9.6 Les patterns écartés
+**Le pattern.** Le cours (slide 53) : garantir qu'une classe n'a qu'une seule instance, accessible à tous.
 
-| Pattern | Pourquoi pas | Quand y passer |
-|---|---|---|
-| **State** | Une classe par état : cinq classes pour cinq états aux transitions simples. Une méthode par action (`start`, `cancel`, `markLate`…), qui vérifie l'état, suffit. | Si chaque état avait des comportements très différents |
-| **Builder** | Nos objets sont des records ou des classes simples, qui se construisent en une ligne | Si un objet avait beaucoup de champs facultatifs |
-| **Observer** | Les contrats écouteraient le véhicule. Nous voulons une annulation immédiate, dans la même transaction | Avec une architecture événementielle, pour prévenir d'autres systèmes |
-| **Decorator** | Pas besoin d'enrichir une classe existante | Pour ajouter un cache devant un adapter, comme dans l'exemple du cours |
+**Comment, dans notre code.** Par défaut, Spring appelle **une seule fois** chaque méthode `@Bean` et donne
+le même objet à tous ceux qui le demandent (`application/DomainConfiguration.java`, ci-dessus). Le
+contrôleur et `ContractScheduler` reçoivent donc la même instance dans leur constructeur.
+
+**La différence avec le Singleton classique** : pas de constructeur privé ni de méthode `getInstance()`.
+C'est Spring qui garantit l'unicité. Avantage : dans les tests, on crée autant de services que l'on veut
+avec un simple `new`, ce qu'un Singleton classique empêcherait.
+
+### 9.8 Observer (comportement) : prévenir sans savoir qui écoute
+
+**Le problème.** Quand un contrat est annulé, le client doit être prévenu. Mais le métier ne doit pas
+savoir **comment** (e-mail, SMS) ni **qui** d'autre pourrait être intéressé demain.
+
+**Le pattern.** Observer : un objet annonce un changement ; ceux qui se sont abonnés sont prévenus. Celui
+qui annonce ne connaît pas ses abonnés, et on peut en ajouter sans le modifier. Le cours le cite parmi les
+patterns de comportement (slide 64).
+
+**Comment, dans notre code.** Le domaine annonce par le Port OUT `ContractEventPublisher` ; le lecteur
+s'abonne par une annotation :
+
+```java
+@Async
+@TransactionalEventListener
+public void notifyCustomer(ContractCancelledEvent event) {
+}
+```
+
+Spring trouve tout seul les méthodes qui attendent un `ContractCancelledEvent` et les appelle. Le détail
+est dans la section 12.
+
+**Où nous ne l'utilisons pas, et pourquoi.** L'annulation des contrats lors d'une panne n'est **pas** un
+Observer : elle se fait tout de suite, dans la même transaction (ADR-019). Observer sert à **prévenir**,
+pas à **décider**.
+
+### 9.9 Les patterns écartés, et pourquoi
+
+Écarter un pattern est aussi un choix à justifier :
+
+| Pattern | Pourquoi pas | Ce que nous faisons à la place | Quand y passer |
+|---|---|---|---|
+| **State** | Une classe par état : cinq classes pour cinq états aux transitions simples | Une méthode par action, qui vérifie l'état (ci-dessous) | Si chaque état avait des comportements très différents |
+| **Builder** | Nos objets se construisent en une ligne | Des records et des constructeurs | Si un objet avait beaucoup de champs facultatifs |
+| **Decorator** | Pas besoin d'enrichir une classe existante | | Pour ajouter un cache devant un adapter, comme dans l'exemple du cours |
+
+Ce que nous faisons à la place de State, dans `domain/model/Contract.java` :
+
+```java
+public void cancel() {
+    requireState(isPending(), "Seul un contrat en attente peut être annulé");
+    state = ContractState.CANCELLED;
+}
+
+private void requireState(boolean allowed, String rule) {
+    if (!allowed) {
+        throw new InvalidStateTransitionException(rule + " (contrat n°" + id + " : " + state + ").");
+    }
+}
+```
+
+Quatre méthodes de ce type (`start`, `cancel`, `markLate`, `complete`) suffisent, et toutes les règles de
+transition se lisent dans un seul fichier.
 
 Voir DECISIONS.md, ADR-023.
 
 ---
+
 
 ## 10. Les tests : pourquoi et comment
 
@@ -1310,7 +1587,7 @@ Voir DECISIONS.md, ADR-023.
 Le cours (slide 70) donne trois raisons, qui s'appliquent toutes à notre sujet :
 
 - **la non-régression** : le métier annonce que les règles vont changer. Après chaque modification, les
-  39 tests vérifient qu'aucune autre règle n'est cassée ;
+  46 tests vérifient qu'aucune autre règle n'est cassée ;
 - **la sérénité** : on peut restructurer le code sans crainte ;
 - **les cas limites** : une location qui finit le 27 et une autre qui commence le 27, un retard constaté
   le lendemain… Difficiles à vérifier à la main, faciles à écrire en test.
@@ -1321,9 +1598,9 @@ Beaucoup de tests rapides en bas, peu de tests lents en haut :
 
 ```mermaid
 flowchart TB
-    I["11 tests d'intégration<br/>Spring, H2, HTTP : quelques secondes"]
+    I["15 tests d'intégration<br/>Spring, H2, HTTP : quelques secondes"]
     A["3 tests d'architecture<br/>lecture des imports"]
-    U["25 tests unitaires<br/>domaine seul, sans Spring : une fraction de seconde"]
+    U["28 tests unitaires<br/>domaine seul, sans Spring : une fraction de seconde"]
     I --- A --- U
 ```
 
@@ -1404,7 +1681,7 @@ Voir DECISIONS.md, ADR-024.
 
 ---
 
-## 11. REST : pourquoi et comment
+## 11. REST et RESTful : pourquoi et comment
 
 ### 11.1 REST, une architecture différente de l'hexagone ?
 
@@ -1426,35 +1703,212 @@ flowchart LR
     C --> U["Ports IN"] --> D["Domaine"]
 ```
 
-### 11.2 Pourquoi REST
+### 11.2 REST ou RESTful ?
+
+- **REST** (*Representational State Transfer*) est le **style d'architecture**, décrit par R. Fielding en
+  2000.
+- **RESTful** qualifie une **API qui respecte ce style**.
+
+Le cours emploie les deux mots pour la même chose (slide 11 : « REST […], aussi appelée RESTful ») et
+résume le style en **cinq règles**. Notre API les respecte toutes les cinq : elle est **RESTful** au sens
+du cours.
+
+**Le nom dit l'idée.** *Representational State Transfer* : le client et le serveur **s'échangent des
+représentations** de l'état des ressources, en JSON. Pour annuler un contrat, le client envoie la
+représentation de l'état voulu, `{"state": "CANCELLED"}` ; le serveur décide s'il l'accepte.
+
+### 11.3 Pourquoi REST
 
 - **Simple à intégrer** (slide 17) : il ne demande que HTTP et JSON. Le front, Postman ou une autre
   application peuvent nous appeler sans connaître Java.
-- **Standard** : les codes de réponse (201, 404, 409…) ont un sens connu de tous. Un développeur qui
-  découvre l'API comprend la réponse sans lire notre code.
-- **Sans état** : chaque requête contient tout ce qu'il faut. Le serveur ne garde rien entre deux appels.
+- **Standard** : les verbes et les codes de réponse (201, 404, 409…) ont un sens connu de tous. Un
+  développeur qui découvre l'API comprend la réponse sans lire notre code.
+- **Sans état** : chaque requête contient tout ce qu'il faut, jeton compris. Le serveur ne garde rien entre
+  deux appels.
 - **Écarté** : un autre style d'appel, comme GraphQL ou gRPC, n'était pas demandé et aurait ajouté une
   technologie à apprendre, pour un front qui n'a besoin que de quelques adresses.
 
-### 11.3 Comment : les cinq règles du cours
+### 11.4 Comment : les cinq règles du cours, dans notre code
 
-| Règle (slide 11) | Chez nous | Respectée ? |
+| Règle (slide 11) | Chez nous |
+|---|---|
+| 1. L'URI identifie la ressource | `/api/v1/contracts/4`, `/api/v1/customers/1/contracts` : des noms, jamais de verbes |
+| 2. Le verbe HTTP identifie l'opération | `GET` lit, `POST` crée, `PATCH` change l'état |
+| 3. La réponse HTTP représente la ressource | Du JSON, et un code : 200, 201, 400, 401, 404, 409 |
+| 4. Les liens relient les ressources | Chaque réponse contient `links` vers les ressources liées |
+| 5. Un paramètre comme jeton d'authentification | L'en-tête `Authorization: Bearer …`, vérifié par `ApiTokenFilter` |
+
+#### Règle 1 : l'URI identifie la ressource
+
+**Pourquoi.** Une adresse désigne **une chose**, pas une action. Le cours donne l'exemple
+`/clients/225842/contrats/3` (slide 12) : une suite de ressources et d'identifiants.
+
+**Comment.** Les adresses de base sont écrites une seule fois, dans `adapter/in/rest/ApiPaths.java`, et
+réutilisées par les contrôleurs et par les liens :
+
+```java
+public final class ApiPaths {
+
+    public static final String CONTRACTS = "/api/v1/contracts";
+    public static final String CUSTOMERS = "/api/v1/customers";
+    public static final String VEHICLES = "/api/v1/vehicles";
+}
+```
+
+| Adresse | La ressource |
+|---|---|
+| `/api/v1/contracts` | La collection des contrats |
+| `/api/v1/contracts/4` | Le contrat n°4 |
+| `/api/v1/customers/1/contracts` | Les contrats du client n°1 |
+| `/api/v1/vehicles/AA-111-AA/contracts` | Les contrats de la Clio |
+
+Les deux dernières suivent la forme imbriquée du cours. Le `v1` permet de publier un jour une version 2
+sans casser les clients existants.
+
+#### Règle 2 : le verbe identifie l'opération
+
+**Pourquoi.** L'adresse dit **quoi**, le verbe dit **quoi faire**. Le cours (slide 13) : `GET` récupère,
+`POST` crée, `PATCH` met à jour une partie de la ressource.
+
+| Opération | Verbe et adresse | Port IN appelé |
 |---|---|---|
-| 1. L'URI identifie la ressource | `/api/v1/contracts/4`, `/api/v1/vehicles/AA-111-AA` | Oui |
-| 2. Le verbe HTTP identifie l'opération | `GET` lit, `POST` crée | Oui, avec un écart assumé (ci-dessous) |
-| 3. La réponse HTTP représente la ressource | Du JSON, et un code : 200, 201, 400, 404, 409 | Oui |
-| 4. Les liens relient les ressources | Pas de liens dans les réponses | Non |
-| 5. Un paramètre comme jeton d'authentification | Pas d'authentification | Non : limite connue |
+| Lister, lire | `GET /contracts`, `GET /contracts/4` | `FindContractUseCase` |
+| Créer | `POST /contracts` | `CreateContractUseCase` |
+| Annuler | `PATCH /contracts/4` avec `{"state": "CANCELLED"}` | `CancelContractUseCase` |
+| Rendre le véhicule | `PATCH /contracts/4` avec `{"state": "COMPLETED"}` | `ReturnVehicleUseCase` |
+| Déclarer une panne | `PATCH /vehicles/AA-111-AA` avec `{"state": "BROKEN_DOWN"}` | `DeclareVehicleBrokenDownUseCase` |
 
-**L'écart assumé (règle 2).** Annuler un contrat, rendre un véhicule ou déclarer une panne ne sont pas des
-modifications de champ, mais des **actions métier**. Nous écrivons donc `POST /contracts/4/cancel`, et non
-`PATCH /contracts/4` avec `{"state": "CANCELLED"}`. Avec `PATCH`, l'appelant pourrait demander n'importe
-quel état, par exemple faire revenir un contrat terminé en attente. Voir ADR-016.
+**Comment.** `adapter/in/rest/ContractController.java` :
 
-**Pas de `PUT` ni de `DELETE`.** Le sujet ne demande ni de modifier un client ou un véhicule, ni d'en
-supprimer. On ne crée pas une route sans besoin.
+```java
+@PatchMapping("/{id}")
+public ContractResponse changeState(@PathVariable Long id, @Valid @RequestBody ContractStateRequest request) {
+    Contract contract = "CANCELLED".equals(request.state())
+            ? cancelContractUseCase.cancel(id)
+            : returnVehicleUseCase.returnVehicle(id);
+    return mapper.toResponse(contract);
+}
+```
 
-### 11.4 Le modèle de maturité de Richardson
+**« Avec PATCH, le client ne peut-il pas demander n'importe quel état ? »** Non, grâce à deux barrières,
+les deux niveaux de validation de l'ADR-005 :
+
+1. **La forme**, à l'entrée. `adapter/in/rest/dto/ContractStateRequest.java` n'accepte que deux valeurs :
+
+   ```java
+   public record ContractStateRequest(
+           @NotNull @Pattern(regexp = "CANCELLED|COMPLETED", message = "accepte CANCELLED ou COMPLETED")
+           String state) {
+   }
+   ```
+
+   Demander `IN_PROGRESS` donne un **400** : seul le planificateur démarre un contrat.
+
+2. **Le fond**, dans le domaine. Même avec une valeur acceptée, `Contract.cancel()` vérifie l'état actuel :
+   annuler un contrat déjà terminé donne un **409** (`InvalidStateTransitionException`).
+
+Le contrôleur ne décide donc rien : il **traduit** l'état demandé en appel au bon Port IN, et le domaine
+juge.
+
+**Pas de `PUT` ni de `DELETE`.** Le sujet ne demande ni de remplacer un client, ni de supprimer quoi que ce
+soit. On n'ouvre pas une route sans besoin.
+
+#### Règle 3 : la réponse HTTP représente la ressource
+
+**Pourquoi.** La réponse contient la ressource en JSON, et un **code** dont le sens est standard
+(slide 14) : le client sait réagir sans lire notre code.
+
+| Code | Quand | Qui le décide |
+|---|---|---|
+| 200 OK | Lecture, changement d'état réussi | Spring, par défaut |
+| 201 Created | Création réussie | `@ResponseStatus(HttpStatus.CREATED)` |
+| 400 Bad Request | Champ manquant, date illisible, état non accepté, période incohérente | Bean Validation, ou le domaine (`InvalidPeriodException`) |
+| 401 Unauthorized | Jeton absent ou faux | `ApiTokenFilter` |
+| 404 Not Found | Client, véhicule ou contrat inconnu | Le domaine (`NotFoundException`) |
+| 409 Conflict | Une règle métier refuse : véhicule en panne, déjà loué, transition interdite | Le domaine (`DomainException`) |
+
+**Comment.** Les erreurs du domaine sont des exceptions Java, sans rien de HTTP. C'est
+`adapter/in/rest/RestExceptionHandler.java` qui les traduit, et lui seul :
+
+```java
+@ExceptionHandler
+public ProblemDetail handleNotFound(NotFoundException exception) {
+    return refuse(HttpStatus.NOT_FOUND, exception);
+}
+
+@ExceptionHandler
+public ProblemDetail handleRefusal(DomainException exception) {
+    return refuse(HttpStatus.CONFLICT, exception);
+}
+```
+
+Les erreurs suivent le format standard *Problem Details* (RFC 9457) : un client sait les lire sans
+connaître notre API.
+
+#### Règle 4 : les liens relient les ressources
+
+**Pourquoi.** Un contrat **appartient** à un client et **porte sur** un véhicule. Plutôt que de donner
+seulement des numéros, que le client devrait savoir transformer en adresses, la réponse donne **les
+adresses elles-mêmes**. Le client suit les liens, comme on clique sur une page web.
+
+**Comment.** Le mapper REST ajoute les liens à chaque réponse
+(`adapter/in/rest/mapper/ContractRestMapper.java`) :
+
+```java
+private static Map<String, String> links(Contract contract) {
+    Map<String, String> links = new LinkedHashMap<>();
+    links.put("self", ApiPaths.CONTRACTS + "/" + contract.getId());
+    links.put("customer", ApiPaths.CUSTOMERS + "/" + contract.getCustomerId());
+    links.put("vehicle", ApiPaths.VEHICLES + "/" + contract.getRegistrationNumber());
+    return links;
+}
+```
+
+Ce que reçoit le client pour `GET /api/v1/contracts/5` :
+
+```json
+{
+  "id": 5,
+  "customerId": 1,
+  "registrationNumber": "AA-111-AA",
+  "startDate": "2026-12-18",
+  "endDate": "2026-12-25",
+  "state": "PENDING",
+  "links": {
+    "self": "/api/v1/contracts/5",
+    "customer": "/api/v1/customers/1",
+    "vehicle": "/api/v1/vehicles/AA-111-AA"
+  }
+}
+```
+
+Un client a de même `self` et `contracts`, un véhicule aussi. Les liens sont fabriqués dans l'Adapter IN :
+le domaine ne connaît pas les adresses HTTP.
+
+#### Règle 5 : un jeton d'authentification
+
+**Pourquoi.** Sans jeton, n'importe qui sur le réseau pourrait annuler un contrat. REST étant **sans
+état**, il n'y a pas de session : chaque requête prouve elle-même qu'elle a le droit d'être traitée.
+
+**Comment.** Le client envoie l'en-tête standard `Authorization: Bearer location-auto-demo`. Le filtre
+`ApiTokenFilter` le vérifie **avant** le contrôleur (voir son code en 9.5). Sans le bon jeton : **401**, et
+ni le contrôleur ni le métier ne sont appelés.
+
+La valeur du jeton vient de `application.properties` :
+
+```properties
+api.token=${API_TOKEN:location-auto-demo}
+```
+
+Elle se lit ainsi : « la variable d'environnement `API_TOKEN` si elle existe, sinon `location-auto-demo` ».
+La valeur par défaut sert à la démonstration ; en production, on définirait `API_TOKEN` sur le serveur, et
+le secret ne serait jamais écrit dans le code.
+
+**La limite, assumée.** C'est **un** jeton partagé, pas des comptes utilisateurs. De vrais comptes
+(Spring Security, OAuth 2, des jetons JWT) se brancheraient **au même endroit**, dans l'Adapter IN, sans
+toucher au métier.
+
+### 11.5 Le modèle de maturité de Richardson
 
 Le cours le cite (slide 15). Il mesure à quel point une API utilise HTTP :
 
@@ -1462,33 +1916,264 @@ Le cours le cite (slide 15). Il mesure à quel point une API utilise HTTP :
 flowchart BT
     N0["Niveau 0 : HTTP comme simple tuyau<br/>une seule adresse pour tout"]
     N1["Niveau 1 : des ressources<br/>une adresse par notion"]
-    N2["Niveau 2 : des verbes et des codes HTTP<br/>c'est notre niveau"]
-    N3["Niveau 3 : des liens entre ressources<br/>HATEOAS"]
+    N2["Niveau 2 : des verbes et des codes HTTP"]
+    N3["Niveau 3 : des liens entre ressources<br/>notre niveau"]
     N0 --> N1 --> N2 --> N3
 ```
 
-Nous sommes au **niveau 2**, celui de la plupart des API. Le niveau 3 ajouterait dans chaque réponse des
-liens vers les actions possibles, par exemple un lien « annuler » seulement si le contrat est en attente.
-Notre front connaît déjà les adresses : ces liens ne lui apporteraient rien aujourd'hui.
+Nous sommes au **niveau 3** : nos réponses contiennent des liens vers les ressources liées, ce que demande
+la règle 4 du cours.
 
-### 11.5 Ce qui se passe pour un appel
+**Pour aller plus loin, et rester honnête.** La version la plus stricte du niveau 3, appelée HATEOAS,
+ajoute aussi des liens vers les **actions possibles** selon l'état : un lien « annuler » seulement si le
+contrat est en attente. Nous ne l'avons pas fait : notre front connaît déjà les actions, et ces liens ne lui
+apporteraient rien aujourd'hui. Spring HATEOAS permettrait de les ajouter dans l'Adapter IN.
+
+### 11.6 Une exception assumée : les routes de démonstration
+
+`/api/v1/demo/reset`, `/demo/clock/advance` et `/demo/scheduler/run` contiennent des verbes. Ce ne sont pas
+des ressources du métier, mais des **commandes d'un outil de démonstration** : remettre les données à zéro,
+avancer l'horloge, lancer le planificateur sans attendre minuit. Elles n'existent qu'avec le profil `demo`,
+et un test vérifie qu'elles sont absentes en production (`LocationAutoApiApplicationTests`).
+
+### 11.7 Ce qui se passe pour un appel
 
 ```mermaid
 sequenceDiagram
     participant F as Front
+    participant T as ApiTokenFilter
     participant C as ContractController
     participant H as RestExceptionHandler
-    F->>C: POST /api/v1/contracts {"customerId": 2, ...}
-    alt accepté
-        C-->>F: 201 Created + le contrat en JSON
-    else refusé par le domaine
-        C->>H: VehicleUnavailableException
-        H-->>F: 409 Conflict + ProblemDetail (title, detail, code)
+    F->>T: PATCH /api/v1/contracts/4 {"state": "CANCELLED"}<br/>Authorization: Bearer ...
+    alt jeton absent ou faux
+        T-->>F: 401 Unauthorized
+    else jeton bon
+        T->>C: la requête continue
+        alt accepté par le domaine
+            C-->>F: 200 OK + le contrat en JSON, avec ses liens
+        else refusé par le domaine
+            C->>H: InvalidStateTransitionException
+            H-->>F: 409 Conflict + ProblemDetail (title, detail, code)
+        end
     end
 ```
 
-Les erreurs suivent le format standard *Problem Details* (RFC 9457), que Spring produit tout seul : un
-client sait les lire sans connaître notre API.
+Voir DECISIONS.md, ADR-016 et ADR-025.
+
+---
+
+## 12. L'événementiel : pourquoi et comment
+
+### 12.1 Ce que dit le cours
+
+Le cours (slides 18 à 22) décrit l'architecture événementielle avec trois acteurs :
+
+- un **écrivain** (ou producteur) détecte un événement, le représente sous forme de message et le
+  **publie** dans une file. Il **ignore** qui le lira et ce qui en découlera ;
+- une **file** transporte les événements ;
+- un **lecteur** (ou consommateur) prend l'événement dans la file et le traite **de façon asynchrone**,
+  c'est-à-dire plus tard, sans faire attendre l'écrivain.
+
+Un événement, c'est « un changement d'état significatif » (slide 19). L'intérêt : l'écrivain et le lecteur
+sont **faiblement couplés**. On peut ajouter un lecteur sans toucher à l'écrivain.
+
+### 12.2 Pourquoi chez nous
+
+**Le besoin.** Un contrat peut être annulé **sans que le client le sache** : quand son véhicule tombe en
+panne, ou quand le client précédent ne l'a pas rendu à temps. Le client doit être prévenu.
+
+**Pourquoi un événement, et pas un simple appel ?**
+
+| Question | Un appel direct dans `ContractService` | Un événement |
+|---|---|---|
+| Le métier doit-il savoir **comment** on prévient ? | Oui : e-mail, SMS… dans le service | Non : il dit seulement « ce contrat est annulé » |
+| Ajouter un autre lecteur (statistiques, SMS) ? | Modifier le service | Ajouter un lecteur, sans toucher au métier |
+| Si l'envoi de l'e-mail est lent ? | La requête attend | La réponse part tout de suite, l'envoi suit |
+| Si l'envoi échoue ? | L'annulation risque d'échouer avec lui | L'annulation est déjà enregistrée |
+
+**Ce qui reste synchrone, et pourquoi.** L'**annulation** elle-même n'est pas un événement : elle se fait
+tout de suite, dans la même transaction que la panne (ADR-019). Un véhicule en panne avec des contrats
+encore en attente serait une incohérence. L'événement sert à **prévenir**, pas à **décider**.
+
+C'est le cas que nous avions annoncé dans le choix des architectures (ADR-021) : l'événementielle **s'ajoute**
+à l'hexagonale et à REST, pour une tâche précise. Les architectures se combinent.
+
+### 12.3 Comment : l'événement traverse l'hexagone
+
+```mermaid
+flowchart LR
+    subgraph D["Domaine"]
+        S["ContractService<br/>VehicleService"]
+        E["ContractCancelledEvent"]
+        P["Port OUT<br/>ContractEventPublisher"]
+    end
+    W["Adapter OUT, l'écrivain<br/>SpringContractEventPublisher"]
+    Q["File interne<br/>de Spring"]
+    L["Adapter IN, le lecteur<br/>CustomerNotificationListener"]
+    S -- crée --> E
+    S -- "publish(event)" --> P
+    P -. implémenté par .- W
+    W --> Q -- "asynchrone,<br/>après validation" --> L
+```
+
+Le schéma suit exactement l'hexagone : le domaine **déclare son besoin** dans un Port OUT ; un Adapter OUT
+le réalise ; un Adapter IN reçoit l'événement.
+
+**1. L'événement : un fait du métier.** `domain/event/ContractCancelledEvent.java`. C'est un `record` : un
+fait passé ne change plus.
+
+```java
+public record ContractCancelledEvent(Long contractId, Long customerId, String registrationNumber, Reason reason) {
+
+    public enum Reason {
+        CUSTOMER_REQUEST,
+        VEHICLE_BROKEN_DOWN,
+        VEHICLE_NOT_RETURNED
+    }
+}
+```
+
+**2. Le besoin du métier : un Port OUT.** `domain/port/out/ContractEventPublisher.java`. Le domaine dit
+« je publie », sans savoir où ni comment :
+
+```java
+public interface ContractEventPublisher {
+
+    void publish(ContractCancelledEvent event);
+}
+```
+
+**3. Le métier publie à chaque annulation.** Dans `domain/service/ContractService.java`, quand le
+planificateur annule un contrat :
+
+```java
+if (vehicle.isBrokenDown() || vehicleNotReturned) {
+    contract.cancel();
+    Contract saved = contractRepository.save(contract);
+    publishCancellation(saved, vehicle.isBrokenDown()
+            ? ContractCancelledEvent.Reason.VEHICLE_BROKEN_DOWN
+            : ContractCancelledEvent.Reason.VEHICLE_NOT_RETURNED);
+    return saved;
+}
+```
+
+Même chose dans `cancel` (raison `CUSTOMER_REQUEST`) et dans `VehicleService.declareBrokenDown` (raison
+`VEHICLE_BROKEN_DOWN`).
+
+**4. L'écrivain : un Adapter OUT.** `adapter/out/event/SpringContractEventPublisher.java` dépose
+l'événement dans la file interne de Spring :
+
+```java
+@Component
+public class SpringContractEventPublisher implements ContractEventPublisher {
+
+    @Override
+    public void publish(ContractCancelledEvent event) {
+        LOGGER.info("Événement publié : contrat n°{} annulé ({})", event.contractId(), event.reason());
+        applicationEventPublisher.publishEvent(event);
+    }
+}
+```
+
+**5. Le lecteur : un Adapter IN.** `adapter/in/event/CustomerNotificationListener.java` :
+
+```java
+@Async
+@TransactionalEventListener
+public void notifyCustomer(ContractCancelledEvent event) {
+    LOGGER.info("Notification au client n°{} : votre contrat n°{} sur {} est annulé, {}.",
+            event.customerId(), event.contractId(), event.registrationNumber(), EXPLANATIONS.get(event.reason()));
+}
+```
+
+Les deux annotations font tout le travail :
+
+| Annotation | Ce qu'elle fait | Pourquoi |
+|---|---|---|
+| `@TransactionalEventListener` | Le lecteur n'est appelé **qu'après la validation** de la transaction | Si l'annulation échoue et que tout est annulé, on ne prévient pas le client d'une annulation qui n'a pas eu lieu |
+| `@Async` | Le lecteur tourne dans un **autre fil d'exécution** | La réponse HTTP part sans attendre la notification : c'est l'asynchrone du cours |
+
+`@Async` ne fonctionne qu'une fois activé, par `@EnableAsync` dans `adapter/in/event/AsyncConfiguration.java`.
+
+### 12.4 Ce que l'on voit
+
+Déclarer la Clio en panne, puis regarder la console. Entre crochets, le nom du **fil d'exécution** qui
+écrit la ligne :
+
+```
+[nio-8081-exec-3] Requête reçue : PATCH /api/v1/vehicles/AA-111-AA
+[nio-8081-exec-3] Enregistrement en base : contrat n°5 (CANCELLED)
+[nio-8081-exec-3] Événement publié : contrat n°5 annulé (VEHICLE_BROKEN_DOWN)
+[         task-5] Notification au client n°1 : votre contrat n°5 sur AA-111-AA est annulé, le véhicule est en panne.
+[nio-8081-exec-3] Réponse envoyée : 200 (3 ms)
+```
+
+**La preuve de l'asynchrone, c'est le nom du fil**, pas l'ordre des lignes : la requête est traitée par
+`nio-8081-exec-3`, un fil de Tomcat ; la notification par `task-5`, un fil réservé aux tâches `@Async`.
+Les deux avancent en parallèle : selon la charge, la notification s'écrit avant ou après la réponse.
+
+La même chose se voit avec la démo de l'horloge : le contrat de David est annulé, et David est prévenu.
+
+### 12.5 Simple, et ce qu'il faudrait pour aller plus loin
+
+Nous avons gardé la version la plus simple qui respecte le cours :
+
+| Ce que nous avons | Ce qu'un vrai système aurait | Ce qui changerait chez nous |
+|---|---|---|
+| Une **file interne** à l'application (Spring) | Une file **externe** (RabbitMQ, Kafka), lue par d'autres applications (slide 20) | Seulement l'Adapter OUT |
+| Une notification **écrite dans les logs** | Un vrai e-mail (`JavaMailSender`) | Seulement l'Adapter IN |
+| Un seul type d'événement, donc une seule file | Une file par type d'événement (slide 21) | Un record et un lecteur de plus |
+| Pas de file de rejet : un échec est perdu | Une file de rejet, pour rejouer les événements en erreur (slide 22) | Une configuration de la file externe |
+
+Dans tous les cas, **le domaine ne change pas** : c'est l'intérêt d'avoir mis la publication derrière un
+Port OUT.
+
+### 12.6 Le pattern derrière : Observer
+
+L'écrivain ne connaît pas ses lecteurs, et on peut en ajouter sans le modifier : c'est le pattern
+**Observer** (voir 9.8). L'architecture événementielle est l'Observer appliqué entre des applications ;
+chez nous, il est appliqué à l'intérieur d'une seule.
+
+### 12.7 Comment le tester
+
+- **Test unitaire**, sans Spring : un faux écrivain, `RecordingEventPublisher`, garde les événements dans
+  une liste. Le test vérifie que chaque annulation publie le bon événement, avec la bonne raison
+  (`announcesEachCancellationWithItsReason`).
+- **Test d'intégration** : après une panne, le test attend que la notification apparaisse dans la console
+  (`notifiesTheCustomerAfterABreakdownCancelledTheirContract`). Il attend, car le lecteur est asynchrone.
+
+Voir DECISIONS.md, ADR-026.
+
+---
+
+## 13. Tous nos choix, en un coup d'œil : pourquoi et comment
+
+Chaque ligne renvoie à la section qui l'explique en détail, et à la décision (ADR) dans DECISIONS.md.
+
+| Choix | Pourquoi | Comment, dans le code | Pour en savoir plus |
+|---|---|---|---|
+| **Architecture hexagonale** | Les règles vont changer : on les met au centre, indépendantes de la base et du web | `domain` ne dépend de rien ; `adapter` dépend de `domain` | Sections 1 à 5, ADR-001 |
+| **Un domaine sans Spring, vérifié** | Une règle d'architecture qui n'est pas vérifiée finit par être oubliée | `ArchitectureTest` lit les imports et échoue si le domaine importe Spring | Section 4, ADR-002, ADR-008 |
+| **Un Port IN par cas d'utilisation** | Chaque entrée ne voit que ce dont elle a besoin | `CreateContractUseCase`, `CancelContractUseCase`… implémentés par `ContractService` | Section 5, ADR-012 |
+| **Ports OUT écrits par le métier** | Le métier dit ce dont il a besoin, la technique s'adapte | `ContractRepository` (domaine), implémenté par `ContractPersistenceAdapter` | Section 9.3, ADR-001 |
+| **Un assembleur unique** | Un seul endroit crée et branche les objets | `DomainConfiguration`, avec des méthodes `@Bean` | Section 9.4, ADR-009 |
+| **API RESTful** | Simple à appeler, standard, et annoncée par le groupe | Les cinq règles du cours : noms dans les adresses, verbes, codes, liens, jeton | Section 11, ADR-016, ADR-025 |
+| **`PATCH` pour changer un état** | Règle 2 du cours : le verbe dit l'opération | `PATCH /contracts/4` avec `{"state": "CANCELLED"}`, limité par `ContractStateRequest` | Section 11.4 |
+| **Des liens dans chaque réponse** | Règle 4 : le client suit les liens au lieu de fabriquer les adresses | Les mappers REST ajoutent `links`, construits avec `ApiPaths` | Section 11.4 |
+| **Un jeton d'authentification** | Règle 5 : sans lui, n'importe qui pourrait annuler un contrat | `ApiTokenFilter` vérifie `Authorization: Bearer …`, sinon 401 | Sections 9.5 et 11.4 |
+| **L'événementiel pour prévenir** | Prévenir le client sans mêler l'envoi au métier ni faire attendre la réponse | Port OUT `ContractEventPublisher`, lecteur `@Async @TransactionalEventListener` | Section 12, ADR-026 |
+| **Validation à deux niveaux** | La forme se vérifie à l'entrée, le fond dans le métier | `@Valid` et `@NotBlank` sur les DTO (400) ; exceptions du domaine (409) | Section 5, ADR-005 |
+| **Les erreurs traduites en un seul endroit** | Le domaine ne connaît pas HTTP | `RestExceptionHandler` transforme chaque exception en code HTTP | Section 11.4, ADR-016 |
+| **La transaction dans l'Adapter IN** | Une panne modifie plusieurs objets : tout ou rien | `@Transactional` sur les contrôleurs et le planificateur (Proxy) | Section 9.6, ADR-019 |
+| **Une horloge injectée** | Tester et montrer le temps qui passe sans attendre | `Clock` dans `ContractService` (Strategy), choisie par profil (Factory) | Section 9.4, ADR-018 |
+| **Un planificateur** | Les retards et les démarrages arrivent sans que personne n'agisse | `ContractScheduler`, `@Scheduled` chaque nuit à 0 h 05 | Section 5, ADR-013 |
+| **Des filtres pour les logs et le jeton** | Un besoin commun à toutes les requêtes s'écrit une fois | `RequestLoggingFilter`, `ApiTokenFilter` (Template Method, Chain of Responsibility) | Section 9.5, ADR-022 |
+| **Des records pour les DTO et les valeurs** | Des données qui ne changent pas | `ContractRequest`, `Period`, `ContractCancelledEvent` | Section 5 |
+| **Des classes pour `Contract` et `Vehicle`** | Leur état change, mais seulement par des transitions contrôlées | Un seul champ modifiable, aucun setter, des méthodes `cancel`, `start`… | Section 9.9, ADR-023 |
+| **Une base H2 en mémoire** | Rien à installer, données identiques à chaque démarrage | H2 et `data.sql` ; le métier l'ignore grâce au Port OUT | ADR-014 |
+| **Un profil de démonstration** | Montrer les règles au jury sans polluer la production | `@Profile("demo")` : `DemoClock`, `DemoController`, absents en production | ADR-018 |
+| **Des tests avec des faux écrits à la main** | Tester le métier seul, vite, sur n'importe quelle date | `InMemoryContractRepository`, `RecordingEventPublisher`, `Clock.fixed` | Section 10, ADR-024 |
+| **Un front séparé, sans framework** | Un support de soutenance, pas le livrable | HTML, CSS et JavaScript, qui appellent l'API | ADR-015, ADR-017 |
 
 ---
 

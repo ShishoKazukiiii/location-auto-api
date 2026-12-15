@@ -78,9 +78,9 @@ rien ne les fait dépendre de la technique.
 
 > Le cours présente cinq architectures, qui répondent à deux questions. Pour ranger l'intérieur : en
 > couches, le métier dépend de la base ; nous voulions l'inverse, d'où l'hexagonale. Pour communiquer :
-> REST, retenue pour le site web. L'événementielle traite des messages plus tard, alors qu'une réservation
-> attend une réponse immédiate ; elle servirait pour un rappel par e-mail. MCP ouvrirait l'application aux
-> agents IA : ce n'était pas demandé. Ces choix se combinent.
+> REST, retenue pour le site web. L'événementielle traite des messages plus tard : pas pour réserver, qui
+> attend une réponse, mais nous l'utilisons pour prévenir un client quand son contrat est annulé. MCP
+> ouvrirait l'application aux agents IA : ce n'était pas demandé. Ces choix se combinent.
 
 ### 1:25 — L'hexagone dans notre code
 
@@ -117,12 +117,13 @@ flowchart LR
 |---|---|
 | Domaine | `Contract`, `Period`, `ContractService` |
 | Ports IN | `CreateContractUseCase`, `CancelContractUseCase`… |
-| Ports OUT | `ContractRepository`, `CustomerRepository`, `VehicleRepository` |
-| Adapters IN | `ContractController`, `ContractScheduler` |
-| Adapters OUT | `ContractPersistenceAdapter` |
+| Ports OUT | `ContractRepository`, `CustomerRepository`, `VehicleRepository`, `ContractEventPublisher` |
+| Adapters IN | `ContractController`, `ContractScheduler`, `CustomerNotificationListener` |
+| Adapters OUT | `ContractPersistenceAdapter`, `SpringContractEventPublisher` |
 | Application | `DomainConfiguration`, qui assemble au démarrage |
 
-**À maîtriser :** slides 4 à 48 du cours ; ADR-001, 002, 008, 009 ; `ArchitectureTest`.
+**À maîtriser :** slides 4 à 48, dont 18 à 22 pour l'événementiel ; ADR-001, 002, 008, 009, 026 ;
+`ArchitectureTest`, section 12 d'EXPLICATION.md.
 
 ### Questions probables
 
@@ -133,9 +134,16 @@ flowchart LR
   une notion, cinq classes. En échange, renommer un champ du JSON ne touche ni les règles ni les tables.
 - **Quelle différence entre un port et un adapter ?** Le port est une interface : il dit ce qu'il faut
   faire. L'adapter est une classe : il dit comment, avec une technologie précise.
-- **Peut-on combiner l'hexagonale et l'événementielle ?** Oui. Un écrivain d'événements serait un Adapter
-  OUT, un lecteur un Adapter IN. Pas pour la panne, qui doit annuler les contrats dans la même
-  transaction ; mais pour un rappel par e-mail avant la fin d'une location, oui.
+- **Comment combinez-vous l'hexagonale et l'événementielle ?** À chaque annulation, le domaine publie un
+  `ContractCancelledEvent` par un Port OUT. L'écrivain est un Adapter OUT, le lecteur, qui prévient le
+  client, un Adapter IN. Le lecteur est asynchrone (`@Async`) et n'est appelé qu'après la validation de la
+  transaction (`@TransactionalEventListener`).
+- **Pourquoi l'annulation elle-même n'est-elle pas un événement ?** Elle doit se faire dans la même
+  transaction que la panne : sinon, un véhicule en panne garderait un moment des contrats en attente.
+  L'événement sert à prévenir, pas à décider.
+- **Votre file d'événements, c'est Kafka ?** Non : la file interne de Spring, la plus simple. Passer à
+  RabbitMQ ou Kafka ne changerait que l'Adapter OUT. Il n'y a pas de file de rejet (slide 22) : c'est la
+  limite de cette version simple.
 - **Et MCP, concrètement ?** Un serveur MCP exposerait des *tools*, comme « créer un contrat ». Il
   appellerait le même `CreateContractUseCase` que le contrôleur, avec les mêmes règles.
 - **Et les microservices ?** Ils ne sont pas dans le cours. Trois notions très liées, une seule équipe :
@@ -151,13 +159,13 @@ flowchart LR
 
 ### 0:00 — REST
 
-**[Écran 1]** « Notre entrée est une API REST, au niveau 2 de maturité »
+**[Écran 1]** « Notre entrée est une API RESTful : les cinq règles du cours »
 
-> Merci. Une requête arrive par notre API REST : HTTP et JSON, que n'importe quel client sait utiliser.
-> L'adresse désigne la ressource, le contrat numéro 4. Le verbe dit l'opération : GET lit, POST crée.
-> Annuler est une action du métier : une adresse « cancel », pour qu'on ne puisse pas demander n'importe
-> quel état. La réponse : du JSON et un code. Sans liens ni authentification, c'est le niveau 2 de
-> Richardson.
+> Merci. Une requête arrive par notre API RESTful : HTTP et JSON. Elle respecte les cinq règles du cours.
+> L'adresse désigne une ressource, jamais une action : le contrat numéro 4. Le verbe dit l'opération :
+> GET lit, POST crée, PATCH change l'état ; pour annuler, on envoie l'état voulu, et le domaine décide. La
+> réponse : du JSON et un code. Chaque contrat donne les liens vers son client et son véhicule. Et chaque
+> requête porte un jeton, sinon 401. C'est le niveau 3 de Richardson.
 
 ### 0:45 — Le contrôleur, en code
 
@@ -210,15 +218,16 @@ sequenceDiagram
     end
 ```
 
-| Règle REST (slide 11) | Chez nous | Respectée ? |
+| Règle REST (slide 11) | Chez nous | Où dans le code |
 |---|---|---|
-| 1. L'URI identifie la ressource | `/api/v1/contracts/4` | Oui |
-| 2. Le verbe identifie l'opération | `GET` lit, `POST` crée ; `POST /contracts/4/cancel` pour une action | Oui, avec un écart assumé |
-| 3. La réponse HTTP représente la ressource | JSON, codes 200, 201, 400, 404, 409 | Oui |
-| 4. Les liens relient les ressources | Aucun lien | Non : niveau 3 de Richardson |
-| 5. Un jeton d'authentification | Pas d'authentification | Non |
+| 1. L'URI identifie la ressource | `/api/v1/contracts/4`, `/api/v1/customers/1/contracts` | `ApiPaths` |
+| 2. Le verbe identifie l'opération | `GET` lit, `POST` crée, `PATCH` change l'état | `ContractController.changeState` |
+| 3. La réponse HTTP représente la ressource | JSON, codes 200, 201, 400, 401, 404, 409 | `RestExceptionHandler` |
+| 4. Les liens relient les ressources | `links` : `self`, `customer`, `vehicle` | `ContractRestMapper.links` |
+| 5. Un jeton d'authentification | `Authorization: Bearer location-auto-demo` | `ApiTokenFilter` |
 
-**Console attendue pour le véhicule en panne** (la ligne `demo/reset` vient du rechargement des données) :
+**Console attendue pour le véhicule en panne** (la ligne `demo/reset` vient du rechargement des données ; le
+jeton est vérifié sans rien écrire quand il est bon) :
 
 ```
 Requête reçue : POST /api/v1/demo/reset
@@ -228,15 +237,23 @@ Refus du domaine : VehicleUnavailableException traduite en 409
 Réponse envoyée : 409
 ```
 
-**À maîtriser :** slides 10 à 17 du cours ; ADR-005, 016, 019, 022 ; `ContractController`,
+**À maîtriser :** slides 10 à 17 du cours ; ADR-005, 016, 019, 022, 025 ; `ContractController`,
 `RestExceptionHandler`.
 
 ### Questions probables
 
 - **Qui reçoit vraiment la requête ?** Tomcat, intégré à Spring Boot, puis `DispatcherServlet`, l'unique
   servlet de Spring, qui choisit la méthode du contrôleur d'après l'adresse et le verbe.
-- **`/cancel` dans une adresse, est-ce bien REST ?** Un écart assumé : annuler est une action du métier.
-  Avec `PATCH` sur l'état, l'appelant pourrait faire revenir un contrat terminé en attente.
+- **REST ou RESTful ?** REST est le style, RESTful une API qui le respecte. Le cours emploie les deux mots
+  pour la même chose, et nous respectons ses cinq règles.
+- **Avec `PATCH`, le client peut-il demander n'importe quel état ?** Non. `ContractStateRequest` n'accepte
+  que `CANCELLED` et `COMPLETED` (400 sinon), et le domaine refuse une transition interdite, comme annuler
+  un contrat terminé (409). Le client exprime un souhait, le domaine décide.
+- **Votre jeton, c'est de la vraie sécurité ?** C'est un jeton unique, partagé, lu dans la variable
+  d'environnement `API_TOKEN`. De vrais comptes (Spring Security, OAuth 2) se brancheraient au même
+  endroit, dans l'Adapter IN, sans toucher au métier.
+- **Et les routes `/demo/clock/advance` ?** Ce sont des commandes de l'outil de démonstration, pas des
+  ressources du métier. Elles n'existent qu'avec le profil `demo`.
 - **Pourquoi pas de `PUT` ni de `DELETE` ?** Le sujet ne demande ni de modifier ni de supprimer. Nous
   n'ouvrons pas de route sans besoin.
 - **Pourquoi `/api/v1` ?** Pour publier un jour une version 2 sans casser les clients existants.
@@ -278,13 +295,18 @@ Réponse envoyée : 409
 
 > Le contrat de David, le numéro 4, est annulé. Nous avons changé d'horloge, pas une ligne du métier.
 
+**[Montrer la console]**
+
+> Et la console montre l'événement : le domaine a publié l'annulation, et un lecteur, à part, prévient
+> David.
+
 ### 1:40 — Ce que Spring fournit, et ce que nous avons écarté
 
 **[Clic]** « Nos choix », puis flèche droite. **[Écran 3]** « Les patterns que Spring nous fournit… »
 
-> Spring nous en fournit d'autres. Notre filtre de logs hérite d'une classe qui fixe le déroulé : nous
-> écrivons une seule étape, c'est Template Method. Il passe la requête au suivant : une chaîne de
-> responsabilité. Et Transactional place un proxy devant le contrôleur. Nous avons écarté State : une
+> Spring nous en fournit d'autres. Nos filtres héritent d'une classe qui fixe le déroulé : nous écrivons
+> une seule étape, c'est Template Method. Le filtre de logs passe la requête au filtre du jeton, qui la
+> passe au contrôleur ou l'arrête : une chaîne de responsabilité. Et Transactional place un proxy devant le contrôleur. Nous avons écarté State : une
 > classe par état, trop lourd pour des transitions simples.
 
 ### 2:20 — Transition
@@ -324,16 +346,16 @@ classDiagram
 | Adapter | Structure | Brancher Spring Data sur notre interface | `ContractPersistenceAdapter` |
 | Factory | Création | Choisir l'horloge selon le contexte | `DomainConfiguration`, `@Profile` |
 | Strategy | Comportement | Changer d'horloge sans toucher au métier | `Clock` dans `ContractService` |
-| Template Method | Comportement | Écrire une étape d'un filtre sans réécrire le reste | `RequestLoggingFilter` |
-| Chain of Responsibility | Comportement | Passer la requête au filtre suivant | `chain.doFilter` |
+| Template Method | Comportement | Écrire une étape d'un filtre sans réécrire le reste | `RequestLoggingFilter`, `ApiTokenFilter` |
+| Chain of Responsibility | Comportement | Passer la requête au filtre suivant, ou l'arrêter | `chain.doFilter` : logs, puis jeton |
 | Proxy | Structure | Une transaction autour de chaque action | `@Transactional` |
 | Singleton | Création | Un seul service pour toute l'application | Les beans Spring |
 | State | Comportement | **Écarté** : une classe par état, trop lourd | méthodes `start`, `cancel`… de `Contract` |
 | Builder | Création | **Écarté** : nos records se construisent en une ligne | |
-| Observer | Comportement | **Pas utilisé** : il viendrait avec des événements | |
+| Observer | Comportement | Prévenir le client sans que le métier sache comment | `CustomerNotificationListener` |
 
-**À maîtriser :** slides 49 à 68 du cours ; ADR-018, 023 ; `ContractPersistenceAdapter`,
-`DomainConfiguration`, `DemoClock`, `RequestLoggingFilter`.
+**À maîtriser :** slides 49 à 68 du cours ; ADR-018, 023, 026 ; `ContractPersistenceAdapter`,
+`DomainConfiguration`, `DemoClock`, `RequestLoggingFilter`, `ApiTokenFilter`, `CustomerNotificationListener`.
 
 ### Questions probables
 
@@ -345,8 +367,10 @@ classDiagram
   démarrage du jour, le retard. Avec `LocalDate.now()`, on ne pourrait ni tester demain, ni le montrer.
 - **Pourquoi pas State pour le contrat ?** Cinq états, des transitions simples : une méthode par action,
   qui vérifie l'état, suffit.
-- **Pourquoi pas Observer pour la panne ?** Les contrats écouteraient le véhicule. Nous voulons une
-  annulation immédiate, dans la même transaction.
+- **Où est Observer ?** Le domaine publie `ContractCancelledEvent` sans savoir qui l'écoute ;
+  `CustomerNotificationListener` s'y abonne. On peut ajouter un lecteur sans toucher au métier.
+- **Pourquoi pas Observer pour la panne elle-même ?** Les contrats écouteraient le véhicule. Nous voulons
+  une annulation immédiate, dans la même transaction. Observer sert à prévenir, pas à décider.
 - **Le Mapper est-il un pattern ?** Pas du Gang of Four. Le cours le présente avec l'hexagone (slide 45).
 - **`DispatcherServlet`, c'est un pattern ?** Oui, hors du cours : *Front Controller*.
 
@@ -379,12 +403,13 @@ classDiagram
 
 **[Clic]** flèche droite. **[Écran 3]** « La pyramide des tests, et ce que nous retenons »
 
-> En tout, 39 tests : 25 unitaires, sans Spring, en une fraction de seconde ; 3 d'architecture ; et 11
+> En tout, 46 tests : 28 unitaires, sans Spring, en une fraction de seconde ; 3 d'architecture ; et 15
 > d'intégration, avec Spring et de vraies requêtes HTTP.
 >
 > Pour conclure : des règles au centre, des patterns choisis pour un problème, et des tests qui le
-> vérifient. Il reste à verrouiller un véhicule pendant une réservation, authentifier, et garder les
-> données : ces deux derniers se traitent dans les adapters, sans toucher aux règles. Merci, nous sommes
+> vérifient. Il reste à verrouiller un véhicule pendant une réservation, créer de vrais comptes
+> utilisateurs, et garder les données : ces deux derniers se traitent dans les adapters, sans toucher aux
+> règles. Merci, nous sommes
 > prêts pour vos questions.
 
 ### Pour comprendre
@@ -402,16 +427,16 @@ classDiagram
 
 | Niveau | Classes | Nombre | Spring ? | Ce qu'ils prouvent |
 |---|---|---|---|---|
-| Unitaire | `PeriodTest`, `ContractServiceTest`, `CustomerServiceTest`, `VehicleServiceTest` | 25 | Non | Les règles du métier |
+| Unitaire | `PeriodTest`, `ContractServiceTest`, `CustomerServiceTest`, `VehicleServiceTest` | 28 | Non | Les règles du métier |
 | Architecture | `ArchitectureTest` | 3 | Non | Le sens des dépendances |
-| Intégration | `ApiIntegrationTest`, `LocationAutoApiApplicationTests` | 11 | Oui | Le trajet complet et les codes HTTP |
+| Intégration | `ApiIntegrationTest`, `LocationAutoApiApplicationTests` | 15 | Oui | Le trajet complet et les codes HTTP |
 
 **À maîtriser :** slides 69 à 74 du cours ; ADR-024 ; `PeriodTest`, `ContractServiceTest`,
 `InMemoryContractRepository`, `ApiIntegrationTest`.
 
 ### Questions probables
 
-- **Pourquoi tester ?** Non-régression : 39 tests rejouent toutes les règles après chaque modification.
+- **Pourquoi tester ?** Non-régression : 46 tests rejouent toutes les règles après chaque modification.
   Et les cas limites, comme le 27 et le 27, sont difficiles à vérifier à la main.
 - **Pourquoi pas Mockito ?** Il sert surtout à vérifier qu'une méthode a été appelée. Nous vérifions
   l'état du contrat après l'action. Un faux est plus lisible, et il sert à tous les tests.
@@ -421,6 +446,9 @@ classDiagram
   exemple, une panne de la Clio annule le contrat d'Alice. Ils sont peu nombreux, car plus lents.
 - **Le cours dit de mocker les producteurs en intégration. Vous utilisez H2 ?** H2 est en mémoire,
   recréée à chaque lancement : elle joue ce rôle, sans base externe.
+- **Comment testez-vous les événements ?** Un faux écrivain, `RecordingEventPublisher`, garde les
+  événements dans une liste : le test vérifie la raison de chaque annulation. En intégration, le test
+  attend la notification dans la console, puisque le lecteur est asynchrone.
 - **Comment testez-vous le temps qui passe ?** Le service reçoit `Clock.fixed` à la date voulue, puis une
   autre au lendemain.
 - **Comment corriger les réservations simultanées ?** En verrouillant le véhicule pendant la vérification :

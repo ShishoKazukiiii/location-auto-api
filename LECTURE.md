@@ -40,7 +40,8 @@ Dans [EXPLICATION.md](EXPLICATION.md), dans cet ordre :
 | 6 | **1. Le problème à résoudre** et **2. L'idée en une image** | Pourquoi l'hexagone, avec l'image du restaurant |
 | 7 | **4.1 à 4.4**, la règle de dépendance | **Le point le plus important** du projet |
 | 8 | **5**, le voyage d'une requête « réserver un véhicule » | Le trajet réel dans notre code, étape par étape |
-| 9 | **8**, le quiz de 20 questions | Vérifier qu'on a compris, avec les corrigés |
+| 9 | **13**, tous nos choix en un coup d'œil | Le pourquoi et le comment de chaque choix, en un tableau |
+| 10 | **8**, le quiz de 20 questions | Vérifier qu'on a compris, avec les corrigés |
 
 **Pourquoi tout le monde :** le jury peut poser une question sur l'architecture à n'importe lequel d'entre
 nous.
@@ -49,10 +50,10 @@ nous.
 
 | Partie | Dans EXPLICATION.md | Dans DECISIONS.md | Slides du cours | Code à ouvrir dans IntelliJ |
 |---|---|---|---|---|
-| **1. Le besoin et l'architecture** | Sections 3, 6 et 7 | ADR-001, 002, 008, 009 | 4 à 48, surtout 18 à 32 (événementiel et MCP) | `ArchitectureTest`, `ContractRepository`, `ContractPersistenceAdapter` |
-| **2. Le trajet d'une requête** | Section 11, REST | ADR-005, 016, 019, 022 | 10 à 17 | `ContractController`, `RestExceptionHandler`, `RequestLoggingFilter` |
-| **3. Les design patterns** | Section 9, les design patterns | ADR-018, 023 | 49 à 68 | `DomainConfiguration`, `DemoClock`, `ContractService` |
-| **4. Les tests et le bilan** | Section 10, les tests | ADR-024 | 69 à 74 | `PeriodTest`, `ContractServiceTest`, `InMemoryContractRepository` |
+| **1. Le besoin et l'architecture** | Sections 3, 6, 7 et 12 (l'événementiel) | ADR-001, 002, 008, 009, 026 | 4 à 48, surtout 18 à 32 (événementiel et MCP) | `ArchitectureTest`, `ContractRepository`, `ContractPersistenceAdapter` |
+| **2. Le trajet d'une requête** | Section 11, REST et RESTful | ADR-005, 016, 019, 022, 025 | 10 à 17 | `ContractController`, `RestExceptionHandler`, `ApiTokenFilter`, `ContractRestMapper` |
+| **3. Les design patterns** | Section 9, les design patterns | ADR-018, 023, 026 | 49 à 68 | `DomainConfiguration`, `DemoClock`, `RequestLoggingFilter`, `CustomerNotificationListener` |
+| **4. Les tests et le bilan** | Section 10, les tests | ADR-024 | 69 à 74 | `PeriodTest`, `ContractServiceTest`, `InMemoryContractRepository`, `RecordingEventPublisher` |
 
 [DECISIONS.md](DECISIONS.md) se lit **ADR par ADR**, pas en entier. Chaque ADR explique un choix, ce qui a
 été écarté, et pourquoi : c'est exactement le format de réponse attendu par le jury.
@@ -74,5 +75,5 @@ Dans [SOUTENANCE.md](SOUTENANCE.md) :
 
 ## En résumé
 
-Le sujet → [README.md](README.md) → lancer le site → [EXPLICATION.md](EXPLICATION.md) sections 1, 2, 4, 5
-et le quiz → sa section et ses ADR → son texte dans [SOUTENANCE.md](SOUTENANCE.md) → la répétition.
+Le sujet → [README.md](README.md) → lancer le site → [EXPLICATION.md](EXPLICATION.md) sections 1, 2, 4, 5,
+13 et le quiz → sa section et ses ADR → son texte dans [SOUTENANCE.md](SOUTENANCE.md) → la répétition.

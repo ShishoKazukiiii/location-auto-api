@@ -24,6 +24,13 @@ class InMemoryContractRepository implements ContractRepository {
     }
 
     @Override
+    public List<Contract> findByCustomerId(Long customerId) {
+        return contracts.values().stream()
+                .filter(contract -> contract.getCustomerId().equals(customerId))
+                .toList();
+    }
+
+    @Override
     public List<Contract> findByRegistrationNumber(String registrationNumber) {
         return contracts.values().stream()
                 .filter(contract -> contract.getRegistrationNumber().equals(registrationNumber))

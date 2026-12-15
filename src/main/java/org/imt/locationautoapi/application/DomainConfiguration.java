@@ -1,5 +1,6 @@
 package org.imt.locationautoapi.application;
 
+import org.imt.locationautoapi.domain.port.out.ContractEventPublisher;
 import org.imt.locationautoapi.domain.port.out.ContractRepository;
 import org.imt.locationautoapi.domain.port.out.CustomerRepository;
 import org.imt.locationautoapi.domain.port.out.VehicleRepository;
@@ -21,14 +22,17 @@ public class DomainConfiguration {
     }
 
     @Bean
-    VehicleService vehicleService(VehicleRepository vehicleRepository, ContractRepository contractRepository) {
-        return new VehicleService(vehicleRepository, contractRepository);
+    VehicleService vehicleService(VehicleRepository vehicleRepository, ContractRepository contractRepository,
+                                  ContractEventPublisher eventPublisher) {
+        return new VehicleService(vehicleRepository, contractRepository, eventPublisher);
     }
 
     @Bean
     ContractService contractService(ContractRepository contractRepository, CustomerRepository customerRepository,
-                                    VehicleRepository vehicleRepository, Clock clock) {
-        return new ContractService(contractRepository, customerRepository, vehicleRepository, clock);
+                                    VehicleRepository vehicleRepository, ContractEventPublisher eventPublisher,
+                                    Clock clock) {
+        return new ContractService(contractRepository, customerRepository, vehicleRepository, eventPublisher,
+                clock);
     }
 
     @Bean

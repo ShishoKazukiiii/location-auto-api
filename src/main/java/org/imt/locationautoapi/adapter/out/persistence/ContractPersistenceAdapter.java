@@ -37,6 +37,11 @@ public class ContractPersistenceAdapter implements ContractRepository {
     }
 
     @Override
+    public List<Contract> findByCustomerId(Long customerId) {
+        return contractJpaRepository.findByCustomerIdOrderById(customerId).stream().map(mapper::toDomain).toList();
+    }
+
+    @Override
     public List<Contract> findByRegistrationNumber(String registrationNumber) {
         return contractJpaRepository.findByRegistrationNumber(registrationNumber).stream()
                 .map(mapper::toDomain)

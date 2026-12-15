@@ -1,6 +1,7 @@
 package org.imt.locationautoapi.adapter.in.rest.dto;
 
 import java.time.LocalDate;
+import java.util.Map;
 
 public record ContractResponse(
         Long id,
@@ -8,5 +9,6 @@ public record ContractResponse(
         String registrationNumber,
         LocalDate startDate,
         LocalDate endDate,
-        String state) {
+        String state,
+        Map<String, String> links) {
 }

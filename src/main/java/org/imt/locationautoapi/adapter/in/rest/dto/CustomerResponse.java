@@ -1,6 +1,7 @@
 package org.imt.locationautoapi.adapter.in.rest.dto;
 
 import java.time.LocalDate;
+import java.util.Map;
 
 public record CustomerResponse(
         Long id,
@@ -8,5 +9,6 @@ public record CustomerResponse(
         String firstName,
         LocalDate birthDate,
         String driverLicenseNumber,
-        String address) {
+        String address,
+        Map<String, String> links) {
 }

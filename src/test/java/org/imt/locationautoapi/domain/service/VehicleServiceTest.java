@@ -1,5 +1,6 @@
 package org.imt.locationautoapi.domain.service;
 
+import org.imt.locationautoapi.domain.event.ContractCancelledEvent;
 import org.imt.locationautoapi.domain.exception.InvalidStateTransitionException;
 import org.imt.locationautoapi.domain.exception.VehicleAlreadyExistsException;
 import org.imt.locationautoapi.domain.model.Contract;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -22,7 +24,8 @@ class VehicleServiceTest {
     private static final LocalDate DAY = LocalDate.of(2026, 12, 20);
 
     private final InMemoryContractRepository contracts = new InMemoryContractRepository();
-    private final VehicleService service = new VehicleService(new InMemoryVehicleRepository(), contracts);
+    private final RecordingEventPublisher events = new RecordingEventPublisher();
+    private final VehicleService service = new VehicleService(new InMemoryVehicleRepository(), contracts, events);
 
     @BeforeEach
     void createVehicles() {
@@ -47,6 +50,8 @@ class VehicleServiceTest {
         assertEquals(ContractState.CANCELLED, stateOf(pending));
         assertEquals(ContractState.COMPLETED, stateOf(completed));
         assertEquals(ContractState.PENDING, stateOf(otherVehicle));
+        assertEquals(List.of(new ContractCancelledEvent(pending.getId(), 1L, CLIO,
+                ContractCancelledEvent.Reason.VEHICLE_BROKEN_DOWN)), events.events());
     }
 
     @Test

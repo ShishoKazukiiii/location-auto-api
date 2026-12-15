@@ -1,5 +1,6 @@
 package org.imt.locationautoapi.domain.service;
 
+import org.imt.locationautoapi.domain.event.ContractCancelledEvent;
 import org.imt.locationautoapi.domain.exception.VehicleAlreadyExistsException;
 import org.imt.locationautoapi.domain.exception.VehicleNotFoundException;
 import org.imt.locationautoapi.domain.model.Contract;
@@ -7,6 +8,7 @@ import org.imt.locationautoapi.domain.model.Vehicle;
 import org.imt.locationautoapi.domain.port.in.CreateVehicleUseCase;
 import org.imt.locationautoapi.domain.port.in.DeclareVehicleBrokenDownUseCase;
 import org.imt.locationautoapi.domain.port.in.FindVehicleUseCase;
+import org.imt.locationautoapi.domain.port.out.ContractEventPublisher;
 import org.imt.locationautoapi.domain.port.out.ContractRepository;
 import org.imt.locationautoapi.domain.port.out.VehicleRepository;
 
@@ -16,10 +18,13 @@ public class VehicleService implements CreateVehicleUseCase, FindVehicleUseCase,
 
     private final VehicleRepository vehicleRepository;
     private final ContractRepository contractRepository;
+    private final ContractEventPublisher eventPublisher;
 
-    public VehicleService(VehicleRepository vehicleRepository, ContractRepository contractRepository) {
+    public VehicleService(VehicleRepository vehicleRepository, ContractRepository contractRepository,
+                          ContractEventPublisher eventPublisher) {
         this.vehicleRepository = vehicleRepository;
         this.contractRepository = contractRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -49,6 +54,8 @@ public class VehicleService implements CreateVehicleUseCase, FindVehicleUseCase,
             if (contract.isPending()) {
                 contract.cancel();
                 contractRepository.save(contract);
+                eventPublisher.publish(new ContractCancelledEvent(contract.getId(), contract.getCustomerId(),
+                        registrationNumber, ContractCancelledEvent.Reason.VEHICLE_BROKEN_DOWN));
             }
         }
         return vehicleRepository.save(vehicle);

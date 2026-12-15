@@ -12,6 +12,8 @@ public interface ContractRepository {
 
     List<Contract> findAll();
 
+    List<Contract> findByCustomerId(Long customerId);
+
     List<Contract> findByRegistrationNumber(String registrationNumber);
 
     List<Contract> findByState(ContractState state);

@@ -8,10 +8,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.LocalDate;
 
@@ -20,6 +22,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -30,6 +33,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("demo")
 @ExtendWith(OutputCaptureExtension.class)
 class ApiIntegrationTest {
+
+    private static final String TOKEN = "Bearer location-auto-demo";
 
     @Autowired
     private MockMvc mockMvc;
@@ -48,7 +53,7 @@ class ApiIntegrationTest {
                 .andExpect(jsonPath("$.id").value(8))
                 .andExpect(jsonPath("$.state").value("PENDING"));
 
-        mockMvc.perform(get("/api/v1/contracts/8"))
+        read("/contracts/8")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.startDate").value(start.toString()));
     }
@@ -95,8 +100,8 @@ class ApiIntegrationTest {
         createContract(2, " ee-555-ee ", start.toString(), start.plusDays(5).toString())
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.registrationNumber").value("EE-555-EE"));
-        mockMvc.perform(get("/api/v1/vehicles/ee-555-ee")).andExpect(status().isOk());
-        send("/vehicles/ee-555-ee/breakdown", "").andExpect(status().isOk());
+        read("/vehicles/ee-555-ee").andExpect(status().isOk());
+        change("/vehicles/ee-555-ee", "BROKEN_DOWN").andExpect(status().isOk());
     }
 
     @Test
@@ -111,11 +116,11 @@ class ApiIntegrationTest {
 
     @Test
     void breakdownCancelsPendingContracts() throws Exception {
-        send("/vehicles/AA-111-AA/breakdown", "")
+        change("/vehicles/AA-111-AA", "BROKEN_DOWN")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.state").value("BROKEN_DOWN"));
 
-        mockMvc.perform(get("/api/v1/contracts/5")).andExpect(jsonPath("$.state").value("CANCELLED"));
+        read("/contracts/5").andExpect(jsonPath("$.state").value("CANCELLED"));
     }
 
     @Test
@@ -127,11 +132,11 @@ class ApiIntegrationTest {
 
     @Test
     void allowsOnlyLocalOrigins() throws Exception {
-        mockMvc.perform(get("/api/v1/vehicles").header("Origin", "http://localhost:5500"))
+        mockMvc.perform(authorized(get("/api/v1/vehicles")).header("Origin", "http://localhost:5500"))
                 .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5500"));
-        mockMvc.perform(get("/api/v1/vehicles").header("Origin", "http://localhost:63342"))
+        mockMvc.perform(authorized(get("/api/v1/vehicles")).header("Origin", "http://localhost:63342"))
                 .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:63342"));
-        mockMvc.perform(get("/api/v1/vehicles").header("Origin", "http://example.com"))
+        mockMvc.perform(authorized(get("/api/v1/vehicles")).header("Origin", "http://example.com"))
                 .andExpect(status().isForbidden());
     }
 
@@ -145,6 +150,51 @@ class ApiIntegrationTest {
         assertFalse(output.getOut().contains("Enregistrement en base"));
     }
 
+    @Test
+    void refusesARequestWithoutAValidToken() throws Exception {
+        mockMvc.perform(get("/api/v1/vehicles")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/vehicles").header(HttpHeaders.AUTHORIZATION, "Bearer wrong"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+    }
+
+    @Test
+    void linksAContractToItsCustomerAndVehicle() throws Exception {
+        read("/contracts/5")
+                .andExpect(jsonPath("$.links.self").value("/api/v1/contracts/5"))
+                .andExpect(jsonPath("$.links.customer").value("/api/v1/customers/1"))
+                .andExpect(jsonPath("$.links.vehicle").value("/api/v1/vehicles/AA-111-AA"));
+        read("/customers/1/contracts").andExpect(jsonPath("$[*].id", contains(1, 5)));
+        read("/vehicles/CC-333-CC/contracts").andExpect(jsonPath("$[*].id", contains(3, 4)));
+    }
+
+    @Test
+    void changesAContractStateThroughItsRepresentation() throws Exception {
+        change("/contracts/2", "COMPLETED")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.state").value("COMPLETED"));
+        change("/contracts/5", "CANCELLED").andExpect(jsonPath("$.state").value("CANCELLED"));
+        change("/contracts/4", "IN_PROGRESS")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value(containsString("state")));
+        change("/contracts/1", "CANCELLED").andExpect(status().isConflict());
+    }
+
+    @Test
+    void notifiesTheCustomerAfterABreakdownCancelledTheirContract(CapturedOutput output) throws Exception {
+        change("/vehicles/AA-111-AA", "BROKEN_DOWN").andExpect(status().isOk());
+
+        assertTrue(output.getOut().contains("Événement publié : contrat n°5 annulé (VEHICLE_BROKEN_DOWN)"));
+        assertTrue(waitFor(output, "Notification au client n°1 : votre contrat n°5 sur AA-111-AA est annulé"));
+    }
+
+    private static boolean waitFor(CapturedOutput output, String text) throws InterruptedException {
+        for (int attempt = 0; attempt < 50 && !output.getOut().contains(text); attempt++) {
+            Thread.sleep(100);
+        }
+        return output.getOut().contains(text);
+    }
+
     private ResultActions createContract(long customerId, String registrationNumber, String start, String end)
             throws Exception {
         return send("/contracts", """
@@ -152,7 +202,21 @@ class ApiIntegrationTest {
                 """.formatted(customerId, registrationNumber, start, end));
     }
 
+    private ResultActions read(String path) throws Exception {
+        return mockMvc.perform(authorized(get("/api/v1" + path)));
+    }
+
     private ResultActions send(String path, String json) throws Exception {
-        return mockMvc.perform(post("/api/v1" + path).contentType(MediaType.APPLICATION_JSON).content(json));
+        return mockMvc.perform(authorized(post("/api/v1" + path)).contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    private ResultActions change(String path, String state) throws Exception {
+        return mockMvc.perform(authorized(patch("/api/v1" + path))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"state\": \"%s\"}".formatted(state)));
+    }
+
+    private static MockHttpServletRequestBuilder authorized(MockHttpServletRequestBuilder request) {
+        return request.header(HttpHeaders.AUTHORIZATION, TOKEN);
     }
 }

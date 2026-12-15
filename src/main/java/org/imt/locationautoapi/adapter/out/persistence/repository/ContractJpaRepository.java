@@ -8,6 +8,8 @@ import java.util.List;
 
 public interface ContractJpaRepository extends JpaRepository<ContractEntity, Long> {
 
+    List<ContractEntity> findByCustomerIdOrderById(Long customerId);
+
     List<ContractEntity> findByRegistrationNumber(String registrationNumber);
 
     List<ContractEntity> findByState(ContractState state);

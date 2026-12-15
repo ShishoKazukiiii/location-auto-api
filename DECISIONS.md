@@ -32,7 +32,7 @@ Références utilisées :
 | [ADR-013](#adr-013--démarrage-automatique-des-contrats-par-planification) | Démarrage automatique des contrats par planification | Acceptée |
 | [ADR-014](#adr-014--jeu-de-données-de-démonstration-chargé-par-datasql) | Jeu de données de démonstration chargé par `data.sql` | Acceptée |
 | [ADR-015](#adr-015--front-dadministration-séparé-sans-framework) | Front d'administration séparé, sans framework | Acceptée |
-| [ADR-016](#adr-016--forme-des-endpoints-rest) | Forme des endpoints REST | Acceptée |
+| [ADR-016](#adr-016--forme-des-endpoints-rest) | Forme des endpoints REST | Acceptée, routes d'action remplacées par ADR-025 |
 | [ADR-017](#adr-017--un-front-pensé-pour-la-soutenance) | Un front pensé pour la soutenance | Acceptée, organisation modifiée par ADR-021 |
 | [ADR-018](#adr-018--endpoints-de-démonstration-et-horloge-injectée) | Endpoints de démonstration et horloge injectée | Acceptée |
 | [ADR-019](#adr-019--la-transaction-est-ouverte-par-les-adapters-in) | La transaction est ouverte par les Adapters IN | Acceptée |
@@ -41,6 +41,8 @@ Références utilisées :
 | [ADR-022](#adr-022--les-logs-sont-dans-les-adapters) | Les logs sont dans les adapters | Acceptée |
 | [ADR-023](#adr-023--les-design-patterns-retenus-et-ceux-écartés) | Les design patterns retenus, et ceux écartés | Acceptée |
 | [ADR-024](#adr-024--stratégie-de-test--un-métier-testé-seul-avec-des-faux-écrits-à-la-main) | Stratégie de test : un métier testé seul, avec des faux écrits à la main | Acceptée |
+| [ADR-025](#adr-025--une-api-restful--les-cinq-règles-du-cours) | Une API RESTful : les cinq règles du cours | Acceptée |
+| [ADR-026](#adr-026--un-événement-pour-prévenir-le-client-dune-annulation) | Un événement pour prévenir le client d'une annulation | Acceptée |
 
 ---
 
@@ -612,6 +614,8 @@ verbe HTTP identifie l'opération ([Cours] slides 11 à 13).
   actions. Elle ne respecte pas la règle 4 (des liens entre ressources) ni la règle 5 (un jeton
   d'authentification). Elle est donc au **niveau 2** du modèle de maturité de Richardson (slide 15). Pas
   de `PUT` ni de `DELETE` : le sujet ne demande ni modification ni suppression.
+- **Révision (2026-12-15)** : les routes d'action sont remplacées par `PATCH` sur la ressource, et l'API
+  ajoute des liens et un jeton. Elle respecte désormais les cinq règles : voir ADR-025.
 
 ---
 
@@ -888,6 +892,12 @@ soutenance demandent d'expliquer ceux que nous utilisons, avec le pourquoi et le
 **Conséquences.** Si les états du contrat prennent des comportements très différents, le pattern State
 redeviendra intéressant.
 
+**Révision (2026-12-15).** Deux patterns s'ajoutent, sans rien retirer :
+- **Chain of Responsibility** compte désormais deux maillons écrits par nous : `RequestLoggingFilter`, puis
+  `ApiTokenFilter`, qui peut arrêter la chaîne (ADR-025) ;
+- **Observer** est retenu pour **prévenir** le client d'une annulation, par un événement (ADR-026). Il reste
+  écarté pour **décider** l'annulation lors d'une panne, qui doit se faire dans la même transaction.
+
 ---
 
 ## ADR-024 — Stratégie de test : un métier testé seul, avec des faux écrits à la main
@@ -918,3 +928,110 @@ unitaires, qui isolent une fonction, et les tests d'intégration, qui testent un
 
 **Conséquences.** Les faux doivent suivre les ports : ajouter une méthode à `ContractRepository` oblige à
 l'écrire aussi dans `InMemoryContractRepository`.
+
+---
+
+## ADR-025 — Une API RESTful : les cinq règles du cours
+*Date : 2026-12-15*
+
+**Contexte.** Le groupe présente l'API comme **RESTful**. Le cours emploie REST et RESTful pour la même
+chose et résume le style en cinq règles ([Cours] slide 11). Le bilan de l'ADR-016 montrait trois écarts :
+des verbes dans les adresses (`/cancel`, `/return`, `/breakdown`), aucun lien entre ressources (règle 4),
+aucun jeton d'authentification (règle 5).
+
+**Décision.**
+
+| Verbe et URL | Port IN appelé |
+|---|---|
+| `GET`, `POST` `/api/v1/customers`, `GET /api/v1/customers/{id}` | `FindCustomerUseCase`, `CreateCustomerUseCase` |
+| `GET /api/v1/customers/{id}/contracts` | `FindContractUseCase.findByCustomer` |
+| `GET`, `POST` `/api/v1/vehicles`, `GET /api/v1/vehicles/{registrationNumber}` | `FindVehicleUseCase`, `CreateVehicleUseCase` |
+| `GET /api/v1/vehicles/{registrationNumber}/contracts` | `FindContractUseCase.findByVehicle` |
+| `PATCH /api/v1/vehicles/{registrationNumber}` `{"state": "BROKEN_DOWN"}` | `DeclareVehicleBrokenDownUseCase` |
+| `GET`, `POST` `/api/v1/contracts`, `GET /api/v1/contracts/{id}` | `FindContractUseCase`, `CreateContractUseCase` |
+| `PATCH /api/v1/contracts/{id}` `{"state": "CANCELLED"}` | `CancelContractUseCase` |
+| `PATCH /api/v1/contracts/{id}` `{"state": "COMPLETED"}` | `ReturnVehicleUseCase` |
+
+- **Règles 1 et 2** : plus aucun verbe dans les adresses métier. Un changement d'état est un `PATCH` sur la
+  ressource, avec la représentation de l'état voulu ([Cours] slide 13 : mise à jour partielle).
+- **Règle 4** : chaque réponse porte un champ `links` (`self`, et `customer`, `vehicle` ou `contracts`),
+  construit par les mappers REST à partir de `ApiPaths`.
+- **Règle 5** : chaque requête vers `/api/` doit porter `Authorization: Bearer <jeton>`. `ApiTokenFilter`
+  la vérifie avant le contrôleur et répond **401** sinon. Le jeton vient de `api.token`, lui-même lu dans la
+  variable d'environnement `API_TOKEN`, avec `location-auto-demo` par défaut pour la démonstration.
+
+**Justification.**
+- L'objection de l'ADR-016 contre `PATCH` (« le client pourrait demander n'importe quelle transition »)
+  tombe avec la validation à deux niveaux (ADR-005) : `ContractStateRequest` n'accepte que `CANCELLED` et
+  `COMPLETED` (400 sinon), et le domaine refuse toute transition interdite (409). Le client exprime un état
+  voulu ; le serveur reste seul juge.
+- Les liens évitent au client de reconstruire les adresses à partir des identifiants.
+- Le jeton est vérifié dans l'Adapter IN, par un filtre : le domaine n'en sait rien (ADR-002), et le filtre
+  ajoute un maillon à la chaîne de responsabilité (ADR-023).
+- `MessageDigest.isEqual` compare en temps constant : le temps de réponse ne révèle pas le jeton.
+
+**Alternatives écartées.**
+- **Garder les actions** (`POST /contracts/{id}/cancel`) : lisible, mais contraire aux règles 1 et 2 que le
+  groupe annonce respecter.
+- **Une ressource « annulation »** (`POST /contracts/{id}/cancellations`) : RESTful aussi, mais elle crée
+  une ressource qui n'existe pas dans le métier.
+- **Spring HATEOAS** pour les liens : une dépendance de plus pour trois liens par réponse.
+- **Spring Security** pour le jeton : la bonne solution pour de vrais comptes utilisateurs, mais trop
+  lourde pour un jeton unique.
+
+**Conséquences.**
+- L'API atteint le **niveau 3** du modèle de Richardson au sens du cours (liens entre ressources). Les liens
+  vers les actions possibles selon l'état (HATEOAS strict) ne sont pas fournis.
+- Ouvrir `/api/v1/vehicles` dans un navigateur renvoie **401** : c'est attendu. Le front envoie le jeton,
+  réglé dans `js/config.js`.
+- Une réponse 401 ne porte pas d'en-têtes CORS : si le jeton du front est faux, le navigateur affiche
+  « API injoignable », et le front le signale.
+- Les routes `/api/v1/demo/...` gardent des verbes : ce sont des commandes de l'outil de démonstration, pas
+  des ressources du métier. Elles n'existent qu'avec le profil `demo` (ADR-018).
+- Un seul jeton partagé, sans comptes utilisateurs : de vrais comptes se brancheraient dans l'Adapter IN,
+  sans toucher au domaine.
+
+---
+
+## ADR-026 — Un événement pour prévenir le client d'une annulation
+*Date : 2026-12-15*
+
+**Contexte.** Un contrat peut être annulé sans que le client agisse : panne du véhicule, véhicule non rendu
+par le client précédent. Le client doit être prévenu. Le cours présente l'architecture événementielle
+([Cours] slides 18 à 22) : un écrivain publie un événement dans une file, sans connaître ses lecteurs ; un
+lecteur le traite de façon asynchrone. Le groupe veut l'utiliser, simplement.
+
+**Décision.**
+- Le domaine définit l'événement `ContractCancelledEvent` (un record : identifiant du contrat, du client,
+  immatriculation, raison) et le Port OUT `ContractEventPublisher`.
+- `ContractService` et `VehicleService` publient un événement **à chaque annulation**, avec sa raison :
+  `CUSTOMER_REQUEST`, `VEHICLE_BROKEN_DOWN` ou `VEHICLE_NOT_RETURNED`.
+- L'écrivain est un Adapter OUT, `SpringContractEventPublisher`, qui utilise la file interne de Spring
+  (`ApplicationEventPublisher`).
+- Le lecteur est un Adapter IN, `CustomerNotificationListener`, annoté `@Async` (asynchrone) et
+  `@TransactionalEventListener` (appelé seulement après la validation de la transaction). Il écrit la
+  notification dans les logs, à la place d'un vrai e-mail.
+
+**Justification.**
+- Le métier annonce un fait sans savoir comment on prévient : ajouter un SMS ou des statistiques revient à
+  ajouter un lecteur, sans toucher au domaine.
+- `@TransactionalEventListener` évite de prévenir d'une annulation qui serait finalement annulée.
+- `@Async` : la réponse HTTP n'attend pas la notification, et un échec de l'envoi n'annule pas
+  l'annulation.
+- L'**annulation** reste synchrone, dans la même transaction que la panne (ADR-019) : l'événement sert à
+  prévenir, pas à décider.
+
+**Alternatives écartées.**
+- **Appeler un service d'e-mail depuis le domaine** : le métier dépendrait d'une technique, et la réponse
+  attendrait l'envoi.
+- **Une file externe (RabbitMQ, Kafka)** : la bonne solution entre plusieurs applications, mais un serveur
+  de plus à installer pour une seule application.
+- **Rendre l'annulation elle-même événementielle** : un véhicule en panne pourrait garder, un moment, des
+  contrats en attente.
+
+**Conséquences.**
+- Pas de file de rejet (slide 22) : une notification en échec est perdue. Une file externe l'apporterait,
+  en ne changeant que l'Adapter OUT.
+- La notification est écrite dans la console : elle se voit pendant la démonstration.
+- Les tests unitaires utilisent un faux écrivain, `RecordingEventPublisher`, qui garde les événements dans
+  une liste.

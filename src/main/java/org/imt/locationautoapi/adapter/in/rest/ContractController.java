@@ -2,6 +2,7 @@ package org.imt.locationautoapi.adapter.in.rest;
 
 import org.imt.locationautoapi.adapter.in.rest.dto.ContractRequest;
 import org.imt.locationautoapi.adapter.in.rest.dto.ContractResponse;
+import org.imt.locationautoapi.adapter.in.rest.dto.ContractStateRequest;
 import org.imt.locationautoapi.adapter.in.rest.mapper.ContractRestMapper;
 import org.imt.locationautoapi.adapter.in.rest.mapper.RegistrationNumberFormat;
 import org.imt.locationautoapi.domain.model.Contract;
@@ -13,6 +14,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/v1/contracts")
+@RequestMapping(ApiPaths.CONTRACTS)
 @Transactional
 public class ContractController {
 
@@ -63,13 +65,11 @@ public class ContractController {
         return mapper.toResponse(contract);
     }
 
-    @PostMapping("/{id}/cancel")
-    public ContractResponse cancel(@PathVariable Long id) {
-        return mapper.toResponse(cancelContractUseCase.cancel(id));
-    }
-
-    @PostMapping("/{id}/return")
-    public ContractResponse returnVehicle(@PathVariable Long id) {
-        return mapper.toResponse(returnVehicleUseCase.returnVehicle(id));
+    @PatchMapping("/{id}")
+    public ContractResponse changeState(@PathVariable Long id, @Valid @RequestBody ContractStateRequest request) {
+        Contract contract = "CANCELLED".equals(request.state())
+                ? cancelContractUseCase.cancel(id)
+                : returnVehicleUseCase.returnVehicle(id);
+        return mapper.toResponse(contract);
     }
 }

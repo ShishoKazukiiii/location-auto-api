@@ -1,5 +1,6 @@
 package org.imt.locationautoapi.domain.service;
 
+import org.imt.locationautoapi.domain.event.ContractCancelledEvent;
 import org.imt.locationautoapi.domain.exception.CustomerNotFoundException;
 import org.imt.locationautoapi.domain.exception.InvalidPeriodException;
 import org.imt.locationautoapi.domain.exception.InvalidStateTransitionException;
@@ -32,6 +33,7 @@ class ContractServiceTest {
     private final InMemoryContractRepository contracts = new InMemoryContractRepository();
     private final InMemoryCustomerRepository customers = new InMemoryCustomerRepository();
     private final InMemoryVehicleRepository vehicles = new InMemoryVehicleRepository();
+    private final RecordingEventPublisher events = new RecordingEventPublisher();
     private final ContractService service = serviceOn(TODAY);
 
     @BeforeEach
@@ -125,6 +127,23 @@ class ContractServiceTest {
     }
 
     @Test
+    void announcesEachCancellationWithItsReason() {
+        saveClio(VehicleState.RENTED);
+        saveContract(period(-5, -1), ContractState.LATE);
+        Contract next = saveContract(period(1, 4), ContractState.PENDING);
+        Contract cancelledByAlice = service.create(ALICE, CLIO, period(8, 10));
+
+        service.cancel(cancelledByAlice.getId());
+        serviceOn(TODAY.plusDays(1)).startDueContracts();
+
+        assertEquals(List.of(
+                new ContractCancelledEvent(cancelledByAlice.getId(), ALICE, CLIO,
+                        ContractCancelledEvent.Reason.CUSTOMER_REQUEST),
+                new ContractCancelledEvent(next.getId(), ALICE, CLIO,
+                        ContractCancelledEvent.Reason.VEHICLE_NOT_RETURNED)), events.events());
+    }
+
+    @Test
     void returningTheVehicleInTimeSavesTheNextContract() {
         saveClio(VehicleState.RENTED);
         Contract late = saveContract(period(-5, -1), ContractState.LATE);
@@ -148,6 +167,21 @@ class ContractServiceTest {
     }
 
     @Test
+    void listsTheContractsOfOneCustomer() {
+        customers.save(new Customer("Petit", "Bruno", LocalDate.of(1985, 9, 30), "LICENSE-2", "Douai"));
+        Contract alices = service.create(ALICE, CLIO, period(5, 8));
+        service.create(2L, CLIO, period(10, 12));
+
+        assertEquals(List.of(alices.getId()), service.findByCustomer(ALICE).stream().map(Contract::getId).toList());
+    }
+
+    @Test
+    void refusesToListTheContractsOfAnUnknownCustomerOrVehicle() {
+        assertThrows(CustomerNotFoundException.class, () -> service.findByCustomer(99L));
+        assertThrows(VehicleNotFoundException.class, () -> service.findByVehicle("ZZ-999-ZZ"));
+    }
+
+    @Test
     void refusesToCancelAContractInProgress() {
         Contract contract = saveContract(period(-2, 2), ContractState.IN_PROGRESS);
 
@@ -156,7 +190,7 @@ class ContractServiceTest {
 
     private ContractService serviceOn(LocalDate date) {
         Clock clock = Clock.fixed(date.atStartOfDay().toInstant(ZoneOffset.UTC), ZoneOffset.UTC);
-        return new ContractService(contracts, customers, vehicles, clock);
+        return new ContractService(contracts, customers, vehicles, events, clock);
     }
 
     private Contract saveContract(Period period, ContractState state) {

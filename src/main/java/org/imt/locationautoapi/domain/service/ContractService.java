@@ -1,5 +1,6 @@
 package org.imt.locationautoapi.domain.service;
 
+import org.imt.locationautoapi.domain.event.ContractCancelledEvent;
 import org.imt.locationautoapi.domain.exception.ContractNotFoundException;
 import org.imt.locationautoapi.domain.exception.CustomerNotFoundException;
 import org.imt.locationautoapi.domain.exception.InvalidPeriodException;
@@ -15,6 +16,7 @@ import org.imt.locationautoapi.domain.port.in.CreateContractUseCase;
 import org.imt.locationautoapi.domain.port.in.FindContractUseCase;
 import org.imt.locationautoapi.domain.port.in.ReturnVehicleUseCase;
 import org.imt.locationautoapi.domain.port.in.StartDueContractsUseCase;
+import org.imt.locationautoapi.domain.port.out.ContractEventPublisher;
 import org.imt.locationautoapi.domain.port.out.ContractRepository;
 import org.imt.locationautoapi.domain.port.out.CustomerRepository;
 import org.imt.locationautoapi.domain.port.out.VehicleRepository;
@@ -31,13 +33,16 @@ public class ContractService implements CreateContractUseCase, FindContractUseCa
     private final ContractRepository contractRepository;
     private final CustomerRepository customerRepository;
     private final VehicleRepository vehicleRepository;
+    private final ContractEventPublisher eventPublisher;
     private final Clock clock;
 
     public ContractService(ContractRepository contractRepository, CustomerRepository customerRepository,
-                           VehicleRepository vehicleRepository, Clock clock) {
+                           VehicleRepository vehicleRepository, ContractEventPublisher eventPublisher,
+                           Clock clock) {
         this.contractRepository = contractRepository;
         this.customerRepository = customerRepository;
         this.vehicleRepository = vehicleRepository;
+        this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
 
@@ -73,10 +78,26 @@ public class ContractService implements CreateContractUseCase, FindContractUseCa
     }
 
     @Override
+    public List<Contract> findByCustomer(Long customerId) {
+        if (customerRepository.findById(customerId).isEmpty()) {
+            throw new CustomerNotFoundException(customerId);
+        }
+        return contractRepository.findByCustomerId(customerId);
+    }
+
+    @Override
+    public List<Contract> findByVehicle(String registrationNumber) {
+        findVehicle(registrationNumber);
+        return contractRepository.findByRegistrationNumber(registrationNumber);
+    }
+
+    @Override
     public Contract cancel(Long contractId) {
         Contract contract = findById(contractId);
         contract.cancel();
-        return contractRepository.save(contract);
+        Contract saved = contractRepository.save(contract);
+        publishCancellation(saved, ContractCancelledEvent.Reason.CUSTOMER_REQUEST);
+        return saved;
     }
 
     @Override
@@ -123,12 +144,21 @@ public class ContractService implements CreateContractUseCase, FindContractUseCa
                 .anyMatch(Contract::holdsVehicle);
         if (vehicle.isBrokenDown() || vehicleNotReturned) {
             contract.cancel();
-        } else {
-            vehicle.rent();
-            vehicleRepository.save(vehicle);
-            contract.start();
+            Contract saved = contractRepository.save(contract);
+            publishCancellation(saved, vehicle.isBrokenDown()
+                    ? ContractCancelledEvent.Reason.VEHICLE_BROKEN_DOWN
+                    : ContractCancelledEvent.Reason.VEHICLE_NOT_RETURNED);
+            return saved;
         }
+        vehicle.rent();
+        vehicleRepository.save(vehicle);
+        contract.start();
         return contractRepository.save(contract);
+    }
+
+    private void publishCancellation(Contract contract, ContractCancelledEvent.Reason reason) {
+        eventPublisher.publish(new ContractCancelledEvent(
+                contract.getId(), contract.getCustomerId(), contract.getRegistrationNumber(), reason));
     }
 
     private Vehicle findVehicle(String registrationNumber) {

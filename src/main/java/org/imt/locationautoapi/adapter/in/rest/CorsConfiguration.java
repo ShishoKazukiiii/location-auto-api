@@ -16,6 +16,6 @@ public class CorsConfiguration implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
-        registry.addMapping("/api/**").allowedOriginPatterns(allowedOriginPatterns).allowedMethods("GET", "POST");
+        registry.addMapping("/api/**").allowedOriginPatterns(allowedOriginPatterns).allowedMethods("GET", "POST", "PATCH");
     }
 }
