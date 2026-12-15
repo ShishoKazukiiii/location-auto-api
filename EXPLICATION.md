@@ -702,7 +702,7 @@ Deux conséquences :
   mêmes. Ce « contrat » est décrit dans DECISIONS.md, ADR-016.
 
 Le front est pensé pour la **soutenance** (ADR-017 et ADR-021). Il a trois espaces pour le jury :
-1. **Nos choix** : la présentation, en quatre parties de quatre écrans, pour quinze minutes : le besoin et
+1. **Nos choix** : la présentation, en quatre parties de trois écrans, pour dix minutes : le besoin et
    l'architecture, le trajet d'une requête, les design patterns, les tests (flèches gauche et droite du
    clavier pour avancer). Les boutons « Lancer en direct » démontrent ce qu'on vient d'affirmer. Qui dit quoi :
    voir `SOUTENANCE.md`.

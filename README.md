@@ -122,3 +122,4 @@ qui envoient de vraies requêtes HTTP.
 | [DECISIONS.md](DECISIONS.md) | Chaque choix d'architecture, avec les alternatives écartées et pourquoi |
 | [EXPLICATION.md](EXPLICATION.md) | Un guide pas à pas : l'architecture hexagonale, les design patterns, les tests, REST |
 | [SOUTENANCE.md](SOUTENANCE.md) | Le déroulé de notre soutenance |
+| [LECTURE.md](LECTURE.md) | Dans quel ordre lire ces documents pour préparer la soutenance |

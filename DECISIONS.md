@@ -798,6 +798,10 @@ l'architecture hexagonale, alors que c'est le sujet de la soutenance.
   écrans, et chacune montre du code : la première présente les packages, un port et son adapter, et le
   test d'architecture. L'écran de comparaison reprend les cinq architectures du cours (REST,
   événementielle, MCP, en couches, hexagonale), rangées selon la question à laquelle elles répondent.
+  *Révision (2026-12-15, bis)* : la présentation dure dix minutes, suivies de cinq minutes de questions.
+  Chaque partie passe à trois écrans. Les écrans n'affichent plus que des mots-clés : l'explication est
+  orale. Le contenu retiré (le prix des mappers, le détail d'Adapter, l'intérêt des tests) devient des
+  réponses préparées aux questions.
 - **Démo guidée** : les dix scénarios, groupés par ce qu'ils montrent de l'architecture. Chaque
   lancement recharge d'abord les données de départ.
 - **Manipulation libre** : les écrans de gestion, l'horloge et le scheduler. Le trajet de la dernière
