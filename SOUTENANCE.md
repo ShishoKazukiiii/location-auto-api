@@ -233,11 +233,11 @@ sequenceDiagram
 | 4. Les liens relient les ressources | `links` : `self`, `customer`, `vehicle` | `ContractRestMapper.links` |
 | 5. Un jeton d'authentification | `Authorization: Bearer location-auto-demo` | `ApiTokenFilter` |
 
-**Console attendue pour le véhicule en panne** (la ligne `demo/reset` vient du rechargement des données ; le
+**Console attendue pour le véhicule en panne** (la ligne `demo/resets` vient du rechargement des données ; le
 jeton est vérifié sans rien écrire quand il est bon) :
 
 ```
-Requête reçue : POST /api/v1/demo/reset
+Requête reçue : POST /api/v1/demo/resets
 Réponse envoyée : 204
 Requête reçue : POST /api/v1/contracts
 Refus du domaine : VehicleUnavailableException traduite en 409
@@ -259,8 +259,10 @@ Réponse envoyée : 409
 - **Votre jeton, c'est de la vraie sécurité ?** C'est un jeton unique, partagé, lu dans la variable
   d'environnement `API_TOKEN`. De vrais comptes (Spring Security, OAuth 2) se brancheraient au même
   endroit, dans l'Adapter IN, sans toucher au métier.
-- **Et les routes `/demo/clock/advance` ?** Ce sont des commandes de l'outil de démonstration, pas des
-  ressources du métier. Elles n'existent qu'avec le profil `demo`.
+- **Et les routes de démonstration ?** Elles suivent aussi les règles : chaque action est devenue une
+  ressource. L'horloge se règle avec `PATCH /demo/clock` `{"daysAhead": 1}`, comme l'état d'un contrat ;
+  lancer le planificateur, c'est créer un passage, `POST /demo/scheduler-runs`. Elles n'existent qu'avec
+  le profil `demo`.
 - **Pourquoi pas de `PUT` ni de `DELETE` ?** Le sujet ne demande ni de modifier ni de supprimer. Nous
   n'ouvrons pas de route sans besoin.
 - **Pourquoi `/api/v1` ?** Pour publier un jour une version 2 sans casser les clients existants.
@@ -410,7 +412,7 @@ classDiagram
 
 **[Clic]** flèche droite. **[Écran 3]** « La pyramide des tests, et ce que nous retenons »
 
-> En tout, 50 tests : 30 unitaires, sans Spring, en une fraction de seconde ; 3 d'architecture ; et 17
+> En tout, 51 tests : 30 unitaires, sans Spring, en une fraction de seconde ; 3 d'architecture ; et 18
 > d'intégration, avec Spring et de vraies requêtes HTTP.
 >
 > Pour conclure : des règles au centre, des patterns choisis pour un problème, et des tests qui le
@@ -436,14 +438,14 @@ classDiagram
 |---|---|---|---|---|
 | Unitaire | `PeriodTest`, `ContractServiceTest`, `CustomerServiceTest`, `VehicleServiceTest` | 30 | Non | Les règles du métier |
 | Architecture | `ArchitectureTest` | 3 | Non | Le sens des dépendances |
-| Intégration | `ApiIntegrationTest`, `LocationAutoApiApplicationTests` | 17 | Oui | Le trajet complet et les codes HTTP |
+| Intégration | `ApiIntegrationTest`, `LocationAutoApiApplicationTests` | 18 | Oui | Le trajet complet et les codes HTTP |
 
 **À maîtriser :** slides 69 à 74 du cours ; ADR-024 ; `PeriodTest`, `ContractServiceTest`,
 `InMemoryContractRepository`, `ApiIntegrationTest`.
 
 ### Questions probables
 
-- **Pourquoi tester ?** Non-régression : 50 tests rejouent toutes les règles après chaque modification.
+- **Pourquoi tester ?** Non-régression : 51 tests rejouent toutes les règles après chaque modification.
   Et les cas limites, comme le 27 et le 27, sont difficiles à vérifier à la main.
 - **Pourquoi pas Mockito ?** Il sert surtout à vérifier qu'une méthode a été appelée. Nous vérifions
   l'état du contrat après l'action. Un faux est plus lisible, et il sert à tous les tests.

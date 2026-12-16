@@ -125,8 +125,8 @@ standard *Problem Details* (RFC 9457).
 ./mvnw test
 ```
 
-50 tests : 30 tests unitaires des règles (sans Spring, en une fraction de seconde), 3 tests
-d'architecture, qui vérifient que le domaine ne dépend d'aucune technologie, et 17 tests d'intégration,
+51 tests : 30 tests unitaires des règles (sans Spring, en une fraction de seconde), 3 tests
+d'architecture, qui vérifient que le domaine ne dépend d'aucune technologie, et 18 tests d'intégration,
 qui envoient de vraies requêtes HTTP.
 
 ## Pour en savoir plus

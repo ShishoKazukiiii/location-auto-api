@@ -41,7 +41,7 @@ class ApiIntegrationTest {
 
     @BeforeEach
     void reloadDemoData() throws Exception {
-        send("/demo/reset", "").andExpect(status().isNoContent());
+        send("/demo/resets", "").andExpect(status().isNoContent());
     }
 
     @Test
@@ -125,9 +125,11 @@ class ApiIntegrationTest {
 
     @Test
     void aLateReturnCancelsTheNextContract() throws Exception {
-        send("/demo/scheduler/run", "").andExpect(jsonPath("$.started", contains(7)));
-        send("/demo/clock/advance", "{\"days\": 1}").andExpect(status().isOk());
-        send("/demo/scheduler/run", "").andExpect(jsonPath("$.cancelled", contains(4)));
+        send("/demo/scheduler-runs", "")
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.started", contains(7)));
+        changeClock("{\"daysAhead\": 1}").andExpect(status().isOk()).andExpect(jsonPath("$.daysAhead").value(1));
+        send("/demo/scheduler-runs", "").andExpect(jsonPath("$.cancelled", contains(4)));
     }
 
     @Test
@@ -201,8 +203,8 @@ class ApiIntegrationTest {
 
     @Test
     void remindsTheCustomerWhoseVehicleIsLate(CapturedOutput output) throws Exception {
-        send("/demo/clock/advance", "{\"days\": 6}").andExpect(status().isOk());
-        send("/demo/scheduler/run", "").andExpect(jsonPath("$.late", contains(2)));
+        changeClock("{\"daysAhead\": 6}").andExpect(status().isOk());
+        send("/demo/scheduler-runs", "").andExpect(jsonPath("$.late", contains(2)));
 
         assertTrue(waitFor(output, "Notification au client n°2 : le véhicule BB-222-BB du contrat n°2 devait être rendu le "
                 + LocalDate.now().plusDays(5) + "."));
@@ -228,6 +230,19 @@ class ApiIntegrationTest {
 
     private ResultActions send(String path, String json) throws Exception {
         return mockMvc.perform(authorized(post("/api/v1" + path)).contentType(MediaType.APPLICATION_JSON).content(json));
+    }
+
+    @Test
+    void setsTheDemoClockRatherThanPushingIt() throws Exception {
+        String tomorrow = LocalDate.now().plusDays(1).toString();
+
+        changeClock("{\"daysAhead\": 1}").andExpect(jsonPath("$.today").value(tomorrow));
+        changeClock("{\"daysAhead\": 1}").andExpect(jsonPath("$.today").value(tomorrow));
+        changeClock("{\"daysAhead\": -1}").andExpect(status().isBadRequest());
+    }
+
+    private ResultActions changeClock(String json) throws Exception {
+        return mockMvc.perform(authorized(patch("/api/v1/demo/clock")).contentType(MediaType.APPLICATION_JSON).content(json));
     }
 
     private ResultActions change(String path, String state) throws Exception {

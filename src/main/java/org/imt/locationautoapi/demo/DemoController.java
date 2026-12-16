@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -39,7 +40,8 @@ public class DemoController {
         this.dataLoader = dataLoader;
     }
 
-    @PostMapping("/scheduler/run")
+    @PostMapping("/scheduler-runs")
+    @ResponseStatus(HttpStatus.CREATED)
     @Transactional
     public SchedulerReport runScheduler() {
         List<Contract> lateContracts = checkLateContractsUseCase.checkLateContracts();
@@ -52,16 +54,16 @@ public class DemoController {
 
     @GetMapping("/clock")
     public ClockResponse currentDate() {
-        return new ClockResponse(LocalDate.now(clock));
+        return new ClockResponse(LocalDate.now(clock), clock.daysAhead());
     }
 
-    @PostMapping("/clock/advance")
-    public ClockResponse advanceClock(@Valid @RequestBody AdvanceClockRequest request) {
-        clock.advance(request.days());
+    @PatchMapping("/clock")
+    public ClockResponse changeClock(@Valid @RequestBody ClockRequest request) {
+        clock.setDaysAhead(request.daysAhead());
         return currentDate();
     }
 
-    @PostMapping("/reset")
+    @PostMapping("/resets")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void reset() {
         dataLoader.reload();
@@ -75,9 +77,9 @@ public class DemoController {
     public record SchedulerReport(LocalDate today, List<Long> late, List<Long> started, List<Long> cancelled) {
     }
 
-    public record ClockResponse(LocalDate today) {
+    public record ClockResponse(LocalDate today, int daysAhead) {
     }
 
-    public record AdvanceClockRequest(@Min(1) @Max(30) int days) {
+    public record ClockRequest(@Min(0) @Max(60) int daysAhead) {
     }
 }

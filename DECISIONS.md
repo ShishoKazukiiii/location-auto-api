@@ -693,6 +693,10 @@ passage du scheduler.
 | `POST /api/v1/demo/clock/advance` | Avance l'horloge de `days` jours |
 | `POST /api/v1/demo/reset` | Recharge le jeu de données de démonstration |
 
+*Révision (2026-12-16)* : ces routes sont devenues `POST /demo/scheduler-runs`, `GET` et
+`PATCH /demo/clock` (avec `{"daysAhead": n}`, une avance absolue) et `POST /demo/resets`, pour respecter
+les règles REST (ADR-025). Leur rôle ne change pas.
+
 **Justification.**
 - **Le temps est une dépendance extérieure**, comme la base de données. Un domaine qui appelle
   `LocalDate.now()` est impossible à tester sur « demain ». Avec une horloge injectée, un test unitaire
@@ -991,8 +995,10 @@ aucun jeton d'authentification (règle 5).
   réglé dans `js/config.js`.
 - Une réponse 401 ne porte pas d'en-têtes CORS : si le jeton du front est faux, le navigateur affiche
   « API injoignable », et le front le signale.
-- Les routes `/api/v1/demo/...` gardent des verbes : ce sont des commandes de l'outil de démonstration, pas
-  des ressources du métier. Elles n'existent qu'avec le profil `demo` (ADR-018).
+- Les routes `/api/v1/demo/...` gardaient d'abord des verbes. *Révision (2026-12-16)* : elles suivent
+  désormais les mêmes règles, chaque action devenant une ressource : `PATCH /demo/clock`
+  `{"daysAhead": n}` (valeur absolue, donc idempotente), `POST /demo/scheduler-runs` (201, le rapport du
+  passage), `POST /demo/resets` (204). L'API n'a plus d'exception à justifier devant le jury.
 - Un seul jeton partagé, sans comptes utilisateurs : de vrais comptes se brancheraient dans l'Adapter IN,
   sans toucher au domaine.
 
@@ -1082,4 +1088,5 @@ sans qu'il agisse. Le groupe veut que l'événementiel couvre ces cas, en restan
 - `RecordingEventPublisher` garde tous les événements et les filtre par type
   (`events(ContractLateEvent.class)`).
 - Deux tests unitaires et deux tests d'intégration de plus : 50 tests (30 unitaires, 3 d'architecture,
-  17 d'intégration).
+  17 d'intégration). Un test d'intégration s'est ajouté ensuite pour l'horloge de démonstration (ADR-025) :
+  51 tests, dont 18 d'intégration.

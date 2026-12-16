@@ -1590,7 +1590,7 @@ Voir DECISIONS.md, ADR-023.
 Le cours (slide 70) donne trois raisons, qui s'appliquent toutes à notre sujet :
 
 - **la non-régression** : le métier annonce que les règles vont changer. Après chaque modification, les
-  50 tests vérifient qu'aucune autre règle n'est cassée ;
+  51 tests vérifient qu'aucune autre règle n'est cassée ;
 - **la sérénité** : on peut restructurer le code sans crainte ;
 - **les cas limites** : une location qui finit le 27 et une autre qui commence le 27, un retard constaté
   le lendemain… Difficiles à vérifier à la main, faciles à écrire en test.
@@ -1601,7 +1601,7 @@ Beaucoup de tests rapides en bas, peu de tests lents en haut :
 
 ```mermaid
 flowchart TB
-    I["17 tests d'intégration<br/>Spring, H2, HTTP : quelques secondes"]
+    I["18 tests d'intégration<br/>Spring, H2, HTTP : quelques secondes"]
     A["3 tests d'architecture<br/>lecture des imports"]
     U["30 tests unitaires<br/>domaine seul, sans Spring : une fraction de seconde"]
     I --- A --- U
@@ -1933,12 +1933,43 @@ ajoute aussi des liens vers les **actions possibles** selon l'état : un lien «
 contrat est en attente. Nous ne l'avons pas fait : notre front connaît déjà les actions, et ces liens ne lui
 apporteraient rien aujourd'hui. Spring HATEOAS permettrait de les ajouter dans l'Adapter IN.
 
-### 11.6 Une exception assumée : les routes de démonstration
+### 11.6 Les routes de démonstration suivent aussi les règles
 
-`/api/v1/demo/reset`, `/demo/clock/advance` et `/demo/scheduler/run` contiennent des verbes. Ce ne sont pas
-des ressources du métier, mais des **commandes d'un outil de démonstration** : remettre les données à zéro,
-avancer l'horloge, lancer le planificateur sans attendre minuit. Elles n'existent qu'avec le profil `demo`,
-et un test vérifie qu'elles sont absentes en production (`LocationAutoApiApplicationTests`).
+**Le problème.** La démonstration a besoin de trois **actions** : avancer l'horloge, lancer le planificateur
+sans attendre minuit, remettre les données à zéro. Une action se nomme naturellement par un verbe
+(`/clock/advance`, `/scheduler/run`, `/reset`), ce que la règle 1 interdit dans une adresse. Nos premières
+routes de démonstration étaient écrites ainsi ; nous les avons corrigées, pour que **toute** l'API respecte
+les règles, sans exception à justifier.
+
+**Comment : transformer chaque action en ressource.** C'est la technique REST habituelle, de deux façons :
+
+| Avant | Maintenant | L'idée |
+|---|---|---|
+| `POST /demo/clock/advance` `{"days": 1}` | `PATCH /demo/clock` `{"daysAhead": 1}` | L'horloge est une **ressource** : on envoie son nouvel état, comme `{"state": "CANCELLED"}` pour un contrat |
+| `POST /demo/scheduler/run` | `POST /demo/scheduler-runs` → 201 | On **crée un passage** du planificateur ; la réponse est le rapport de ce passage |
+| `POST /demo/reset` | `POST /demo/resets` → 204 | On **crée une remise à zéro** |
+
+Dans `demo/DemoController.java` :
+
+```java
+@PatchMapping("/clock")
+public ClockResponse changeClock(@Valid @RequestBody ClockRequest request) {
+    clock.setDaysAhead(request.daysAhead());
+    return currentDate();
+}
+
+public record ClockRequest(@Min(0) @Max(60) int daysAhead) {
+}
+```
+
+**Un bénéfice de plus : l'idempotence.** `daysAhead` est une valeur **absolue** (« un jour d'avance »), pas
+un incrément (« un jour de plus »). Envoyer deux fois `{"daysAhead": 1}` donne le même résultat ; avec
+l'ancien `advance`, deux clics faisaient avancer de deux jours. C'est ce qu'on attend d'un `PATCH` qui
+décrit un état. Le front lit l'avance actuelle (`GET /demo/clock`), puis envoie l'avance voulue.
+
+**Ce qui ne change pas.** Ces routes n'existent qu'avec le profil `demo`, et un test vérifie qu'elles sont
+absentes en production (`LocationAutoApiApplicationTests`). Un autre vérifie que l'horloge se règle sans
+s'empiler, et refuse une avance négative (`setsTheDemoClockRatherThanPushingIt`).
 
 ### 11.7 Ce qui se passe pour un appel
 
@@ -2178,31 +2209,35 @@ Les deux annotations font tout le travail :
 
 ### 12.4 Ce que l'on voit
 
-Réserver, déclarer la Clio en panne, puis avancer l'horloge de six jours et lancer le planificateur. Voici
-la console (extrait réel, port 8099). Entre crochets, le nom du **fil d'exécution** qui écrit la ligne :
+Réserver, déclarer la Clio en panne, puis régler l'horloge six jours plus tard et lancer le planificateur.
+Voici la console (extrait réel, port 8099). Entre crochets, le nom du **fil d'exécution** qui écrit la ligne :
 
 ```
-[nio-8099-exec-1] Requête reçue : POST /api/v1/contracts
-[nio-8099-exec-1] Enregistrement en base : contrat n°8 (PENDING)
-[nio-8099-exec-1] Événement publié : ContractConfirmedEvent pour le contrat n°8
-[task-1] Notification au client n°2 : votre réservation n°8 sur EE-555-EE du 2027-01-04 au 2027-01-09 est confirmée.
-[nio-8099-exec-1] Réponse envoyée : 201 (646 ms)
+[nio-8099-exec-5] Requête reçue : POST /api/v1/contracts
+[nio-8099-exec-5] Enregistrement en base : contrat n°8 (PENDING)
+[nio-8099-exec-5] Événement publié : ContractConfirmedEvent pour le contrat n°8
+[nio-8099-exec-5] Réponse envoyée : 201 (7 ms)
+[task-7] Notification au client n°2 : votre réservation n°8 sur EE-555-EE du 2027-01-05 au 2027-01-10 est confirmée.
 
-[nio-8099-exec-2] Requête reçue : PATCH /api/v1/vehicles/AA-111-AA
-[nio-8099-exec-2] Enregistrement en base : contrat n°5 (CANCELLED)
-[nio-8099-exec-2] Événement publié : ContractCancelledEvent pour le contrat n°5
-[nio-8099-exec-2] Enregistrement en base : véhicule AA-111-AA (BROKEN_DOWN)
-[task-2] Notification au client n°1 : votre contrat n°5 sur AA-111-AA est annulé, le véhicule est en panne.
-[nio-8099-exec-2] Réponse envoyée : 200 (31 ms)
+[nio-8099-exec-3] Requête reçue : PATCH /api/v1/vehicles/AA-111-AA
+[nio-8099-exec-3] Enregistrement en base : contrat n°5 (CANCELLED)
+[nio-8099-exec-3] Événement publié : ContractCancelledEvent pour le contrat n°5
+[nio-8099-exec-3] Enregistrement en base : véhicule AA-111-AA (BROKEN_DOWN)
+[task-8] Notification au client n°1 : votre contrat n°5 sur AA-111-AA est annulé, le véhicule est en panne.
+[nio-8099-exec-3] Réponse envoyée : 200 (10 ms)
 
-[nio-8099-exec-6] Requête reçue : POST /api/v1/demo/scheduler/run
-[nio-8099-exec-6] Enregistrement en base : contrat n°2 (LATE)
-[nio-8099-exec-6] Événement publié : ContractLateEvent pour le contrat n°2
-[nio-8099-exec-6] Enregistrement en base : contrat n°4 (CANCELLED)
-[nio-8099-exec-6] Événement publié : ContractCancelledEvent pour le contrat n°4
-[task-3] Notification au client n°2 : le véhicule BB-222-BB du contrat n°2 devait être rendu le 2026-12-20.
-[task-4] Notification au client n°4 : votre contrat n°4 sur CC-333-CC est annulé, le véhicule n'a pas été rendu à temps.
-[nio-8099-exec-6] Réponse envoyée : 200 (22 ms)
+[nio-8099-exec-2] Requête reçue : PATCH /api/v1/demo/clock
+[nio-8099-exec-2] Réponse envoyée : 200 (1 ms)
+[nio-8099-exec-4] Requête reçue : POST /api/v1/demo/scheduler-runs
+[nio-8099-exec-4] Enregistrement en base : contrat n°2 (LATE)
+[nio-8099-exec-4] Événement publié : ContractLateEvent pour le contrat n°2
+[nio-8099-exec-4] Enregistrement en base : véhicule DD-444-DD (RENTED)
+[nio-8099-exec-4] Enregistrement en base : contrat n°7 (IN_PROGRESS)
+[nio-8099-exec-4] Enregistrement en base : contrat n°4 (CANCELLED)
+[nio-8099-exec-4] Événement publié : ContractCancelledEvent pour le contrat n°4
+[task-1] Notification au client n°2 : le véhicule BB-222-BB du contrat n°2 devait être rendu le 2026-12-21.
+[task-2] Notification au client n°4 : votre contrat n°4 sur CC-333-CC est annulé, le véhicule n'a pas été rendu à temps.
+[nio-8099-exec-4] Réponse envoyée : 201 (10 ms)
 ```
 
 **La preuve de l'asynchrone, c'est le nom du fil**, pas l'ordre des lignes : la requête est traitée par

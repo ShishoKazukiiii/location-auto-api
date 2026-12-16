@@ -15,8 +15,12 @@ public class DemoClock extends Clock {
 
     private final AtomicInteger daysAhead = new AtomicInteger();
 
-    public void advance(int days) {
-        daysAhead.addAndGet(days);
+    public int daysAhead() {
+        return daysAhead.get();
+    }
+
+    public void setDaysAhead(int days) {
+        daysAhead.set(days);
     }
 
     public void reset() {
